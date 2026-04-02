@@ -7,7 +7,7 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+RUN ./node_modules/.bin/tsc
 
 # Stage 2: Production
 FROM node:20-alpine
