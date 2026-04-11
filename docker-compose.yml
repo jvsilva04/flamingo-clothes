@@ -11,7 +11,7 @@ services:
       - JWT_SECRET=TROQUE_ESTA_CHAVE_POR_UMA_SEGURA_EM_PRODUCAO
       - FRONTEND_URL=https://flamingoclothes.com.br
       - API_URL=https://flamingoclothes.com.br
-      - WHATSAPP_NUMBER=5547999999999
+      - WHATSAPP_NUMBER=5547992880120
       - ADMIN_USERNAME=admin
       - ADMIN_PASSWORD=flamingo123
       - NODE_ENV=production
@@ -27,7 +27,7 @@ services:
       context: ./frontend
       args:
         - VITE_API_URL=/api
-        - VITE_WHATSAPP_NUMBER=5547999999999
+        - VITE_WHATSAPP_NUMBER=5547992880120
     container_name: flamingo-frontend
     restart: unless-stopped
     ports:
