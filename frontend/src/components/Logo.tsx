@@ -2,6 +2,7 @@ import React from 'react';
 
 interface LogoProps {
   size?: 'sm' | 'md' | 'lg';
+  light?: boolean;
 }
 
 export default function Logo({ size = 'md' }: LogoProps) {
