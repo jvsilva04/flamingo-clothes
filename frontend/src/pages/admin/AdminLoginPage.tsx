@@ -29,7 +29,7 @@ export default function AdminLoginPage() {
     <div className="min-h-screen bg-primary-900 flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-10">
-          <Logo light size="md" />
+          <Logo light size="lg" />
           <p className="text-cream-400 text-sm mt-3 font-sans">Painel Administrativo</p>
         </div>
 
