@@ -36,24 +36,22 @@ const videoUpload = multer({
   }
 });
 
-const BASE_URL = process.env.API_URL || '';
-
 uploadRouter.post('/image', requireAuth, imageUpload.single('file'), (req: Request, res: Response) => {
   if (!req.file) return res.status(400).json({ error: 'Nenhuma imagem enviada' });
-  const url = `${BASE_URL}/uploads/${req.file.filename}`;
+  const url = `/uploads/${req.file.filename}`;
   res.json({ url });
 });
 
 uploadRouter.post('/images', requireAuth, imageUpload.array('files', 20), (req: Request, res: Response) => {
   const files = req.files as Express.Multer.File[];
   if (!files?.length) return res.status(400).json({ error: 'Nenhuma imagem enviada' });
-  const urls = files.map(f => `${BASE_URL}/uploads/${f.filename}`);
+  const urls = files.map(f => `/uploads/${f.filename}`);
   res.json({ urls });
 });
 
 uploadRouter.post('/video', requireAuth, videoUpload.single('file'), (req: Request, res: Response) => {
   if (!req.file) return res.status(400).json({ error: 'Nenhum vídeo enviado' });
-  const url = `${BASE_URL}/uploads/${req.file.filename}`;
+  const url = `/uploads/${req.file.filename}`;
   res.json({ url });
 });
 
