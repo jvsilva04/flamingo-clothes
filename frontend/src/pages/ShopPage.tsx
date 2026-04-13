@@ -1,19 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getProducts } from '../api';
+import { getProducts, getColors } from '../api';
 import { Product } from '../types';
 import ProductCard from '../components/ProductCard';
 
 const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
 const SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
-const COLORS = [
-  { hex: '#8B2020', name: 'Vinho' },
-  { hex: '#A0522D', name: 'Cobre' },
-  { hex: '#C8954A', name: 'Caramelo' },
-  { hex: '#F5DEB3', name: 'Bege' },
-  { hex: '#1C1C1C', name: 'Preto' },
-  { hex: '#2F2F2F', name: 'Grafite' },
-];
 
 export default function ShopPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -33,6 +25,11 @@ export default function ShopPage() {
   const [sortBy, setSortBy] = useState('created_at');
   const [page, setPage] = useState(1);
   const [search] = useState(() => searchParams.get('search') || '');
+  const [availableColors, setAvailableColors] = useState<{ hex: string; name: string }[]>([]);
+
+  useEffect(() => {
+    getColors().then(setAvailableColors).catch(() => {});
+  }, []);
 
   const fetchProducts = useCallback(async () => {
     setLoading(true);
@@ -155,22 +152,24 @@ export default function ShopPage() {
                 </div>
 
                 {/* Colors */}
-                <div className="mb-6">
-                  <p className="text-sm font-medium text-primary-800 mb-3">Cor</p>
-                  <div className="flex flex-wrap gap-2">
-                    {COLORS.map(c => (
-                      <button
-                        key={c.hex}
-                        onClick={() => toggleItem(selectedColors, setSelectedColors, c.hex)}
-                        title={c.name}
-                        className={`w-7 h-7 rounded-full transition-all ${
-                          selectedColors.includes(c.hex) ? 'ring-2 ring-offset-2 ring-primary-700 scale-110' : 'hover:scale-110'
-                        }`}
-                        style={{ backgroundColor: c.hex }}
-                      />
-                    ))}
+                {availableColors.length > 0 && (
+                  <div className="mb-6">
+                    <p className="text-sm font-medium text-primary-800 mb-3">Cor</p>
+                    <div className="flex flex-wrap gap-2">
+                      {availableColors.map(c => (
+                        <button
+                          key={c.hex}
+                          onClick={() => toggleItem(selectedColors, setSelectedColors, c.hex)}
+                          title={c.name}
+                          className={`w-7 h-7 rounded-full transition-all ${
+                            selectedColors.includes(c.hex) ? 'ring-2 ring-offset-2 ring-primary-700 scale-110' : 'hover:scale-110'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <button
                   onClick={clearFilters}

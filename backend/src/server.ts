@@ -8,6 +8,7 @@ import { productsRouter } from './routes/products';
 import { customersRouter } from './routes/customers';
 import { ordersRouter } from './routes/orders';
 import { uploadRouter } from './routes/upload';
+import { colorsRouter } from './routes/colors';
 
 dotenv.config();
 
@@ -43,6 +44,7 @@ app.use('/api/products', productsRouter);
 app.use('/api/customers', customersRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/upload', uploadRouter);
+app.use('/api/colors', colorsRouter);
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', timestamp: new Date() }));
 

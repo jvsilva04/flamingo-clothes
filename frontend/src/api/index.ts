@@ -40,6 +40,19 @@ export const deleteProduct = (id: number) =>
 export const getCategories = () =>
   api.get('/products/meta/categories').then(r => r.data);
 
+export const getColors = () =>
+  api.get('/products/meta/colors').then(r => r.data as { hex: string; name: string }[]);
+
+// Color palette (admin)
+export const getPalette = () =>
+  api.get('/colors').then(r => r.data as { id: number; hex: string; name: string }[]);
+
+export const addColor = (hex: string, name: string) =>
+  api.post('/colors', { hex, name }).then(r => r.data as { id: number; hex: string; name: string });
+
+export const removeColor = (id: number) =>
+  api.delete(`/colors/${id}`).then(r => r.data);
+
 // Customers
 export const getCustomers = (params?: Record<string, string>) =>
   api.get('/customers', { params }).then(r => r.data);

@@ -44,7 +44,7 @@ export default function ProductCard({ product }: Props) {
         />
         {/* Color dots */}
         {product.colors && product.colors.length > 0 && (
-          <div className="absolute bottom-3 left-3 flex gap-1.5">
+          <div className="absolute bottom-3 right-3 flex gap-1.5">
             {product.colors.slice(0, 4).map((c, i) => (
               <span
                 key={i}

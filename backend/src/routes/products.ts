@@ -250,3 +250,19 @@ productsRouter.get('/meta/categories', async (_req: Request, res: Response) => {
     res.status(500).json({ error: 'Erro interno' });
   }
 });
+
+// GET /api/products/meta/colors
+productsRouter.get('/meta/colors', async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      WITH used AS (SELECT DISTINCT LOWER(unnest(colors)) AS hex FROM products WHERE active = TRUE)
+      SELECT u.hex, COALESCE(cp.name, u.hex) AS name
+      FROM used u
+      LEFT JOIN color_palette cp ON cp.hex = u.hex
+      ORDER BY u.hex
+    `);
+    res.json(result.rows);
+  } catch {
+    res.status(500).json({ error: 'Erro interno' });
+  }
+});

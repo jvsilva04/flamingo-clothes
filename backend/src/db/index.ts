@@ -86,6 +86,13 @@ export async function initDb() {
         size VARCHAR(20),
         sold_price DECIMAL(10,2) NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS color_palette (
+        id SERIAL PRIMARY KEY,
+        hex VARCHAR(20) UNIQUE NOT NULL,
+        name VARCHAR(100) NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
     `);
 
     // Create default admin if not exists
@@ -101,6 +108,22 @@ export async function initDb() {
         [process.env.ADMIN_USERNAME || 'admin', hash]
       );
       console.log('Default admin user created');
+    }
+
+    // Seed color palette if empty
+    const paletteExists = await client.query('SELECT id FROM color_palette LIMIT 1');
+    if (paletteExists.rows.length === 0) {
+      const defaultColors = [
+        { hex: '#8b2020', name: 'Vinho' },
+        { hex: '#a0522d', name: 'Cobre' },
+        { hex: '#c8954a', name: 'Caramelo' },
+        { hex: '#f5deb3', name: 'Bege' },
+        { hex: '#1c1c1c', name: 'Preto' },
+        { hex: '#2f2f2f', name: 'Grafite' },
+      ];
+      for (const c of defaultColors) {
+        await client.query('INSERT INTO color_palette (hex, name) VALUES ($1, $2)', [c.hex, c.name]);
+      }
     }
 
     // Seed sample products if none exist

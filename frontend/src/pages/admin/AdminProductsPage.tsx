@@ -1,17 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getProducts, createProduct, updateProduct, deleteProduct, uploadImages, uploadVideo } from '../../api';
+import { getProducts, createProduct, updateProduct, deleteProduct, uploadImages, uploadVideo, getPalette, addColor, removeColor } from '../../api';
 import { Product, ProductSize } from '../../types';
 
 const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
 const ALL_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
-const COLORS = [
-  { hex: '#8B2020', name: 'Vinho' },
-  { hex: '#A0522D', name: 'Cobre' },
-  { hex: '#C8954A', name: 'Caramelo' },
-  { hex: '#F5DEB3', name: 'Bege' },
-  { hex: '#1C1C1C', name: 'Preto' },
-  { hex: '#2F2F2F', name: 'Grafite' },
-];
+
 
 function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 
@@ -54,6 +47,32 @@ export default function AdminProductsPage() {
   const [uploadingVid, setUploadingVid] = useState(false);
   const imgRef = useRef<HTMLInputElement>(null);
   const vidRef = useRef<HTMLInputElement>(null);
+
+  // Color palette
+  const [palette, setPalette] = useState<{ id: number; hex: string; name: string }[]>([]);
+  const [newColor, setNewColor] = useState('#000000');
+  const [newColorName, setNewColorName] = useState('');
+
+  useEffect(() => {
+    getPalette().then(setPalette).catch(() => {});
+  }, []);
+
+  const addColorToPalette = async () => {
+    const hex = newColor.toLowerCase();
+    const name = newColorName.trim() || hex;
+    try {
+      const saved = await addColor(hex, name);
+      setPalette(prev => prev.some(c => c.id === saved.id) ? prev.map(c => c.id === saved.id ? saved : c) : [...prev, saved]);
+      setNewColorName('');
+    } catch { alert('Erro ao salvar cor'); }
+  };
+
+  const removeFromPalette = async (id: number) => {
+    try {
+      await removeColor(id);
+      setPalette(prev => prev.filter(c => c.id !== id));
+    } catch { alert('Erro ao remover cor'); }
+  };
 
   // Delete confirm
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -170,7 +189,7 @@ export default function AdminProductsPage() {
         </select>
         <select value={filterColor} onChange={e => { setFilterColor(e.target.value); setPage(1); }} className="input">
           <option value="">Todas as cores</option>
-          {COLORS.map(c => <option key={c.hex} value={c.hex}>{c.name}</option>)}
+          {palette.map(c => <option key={c.hex} value={c.hex}>{c.name}</option>)}
         </select>
         <select value={filterSize} onChange={e => { setFilterSize(e.target.value); setPage(1); }} className="input">
           <option value="">Todos tamanhos</option>
@@ -328,20 +347,46 @@ export default function AdminProductsPage() {
               {/* Colors */}
               <div>
                 <label className="label">Cores</label>
-                <div className="flex flex-wrap gap-2">
-                  {COLORS.map(c => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => setForm(f => ({
-                        ...f,
-                        colors: f.colors.includes(c.hex) ? f.colors.filter(x => x !== c.hex) : [...f.colors, c.hex]
-                      }))}
-                      title={c.name}
-                      className={`w-8 h-8 rounded-full border-2 transition-all ${form.colors.includes(c.hex) ? 'border-primary-900 ring-2 ring-offset-1 ring-primary-700 scale-110' : 'border-white shadow hover:scale-110'}`}
-                      style={{ backgroundColor: c.hex }}
-                    />
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {palette.map(c => (
+                    <div key={c.hex} className="relative group/color">
+                      <button
+                        type="button"
+                        onClick={() => setForm(f => ({
+                          ...f,
+                          colors: f.colors.includes(c.hex) ? f.colors.filter(x => x !== c.hex) : [...f.colors, c.hex]
+                        }))}
+                        title={c.name}
+                        className={`w-8 h-8 rounded-full border-2 transition-all ${form.colors.includes(c.hex) ? 'border-primary-900 ring-2 ring-offset-1 ring-primary-700 scale-110' : 'border-white shadow hover:scale-110'}`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeFromPalette(c.id)}
+                        className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full text-xs hidden group-hover/color:flex items-center justify-center"
+                      >×</button>
+                    </div>
                   ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={newColor}
+                    onChange={e => setNewColor(e.target.value)}
+                    className="w-8 h-8 rounded cursor-pointer border border-cream-300 p-0.5 flex-shrink-0"
+                  />
+                  <input
+                    value={newColorName}
+                    onChange={e => setNewColorName(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && addColorToPalette()}
+                    placeholder="Nome (ex: Rosa)"
+                    className="input flex-1 py-1.5 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={addColorToPalette}
+                    className="text-xs px-3 py-1.5 bg-primary-900 text-cream-50 rounded hover:bg-primary-700 whitespace-nowrap flex-shrink-0"
+                  >+ Salvar</button>
                 </div>
               </div>
 
