@@ -155,17 +155,20 @@ export default function ShopPage() {
                 {availableColors.length > 0 && (
                   <div className="mb-6">
                     <p className="text-sm font-medium text-primary-800 mb-3">Cor</p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-col gap-2">
                       {availableColors.map(c => (
                         <button
                           key={c.hex}
                           onClick={() => toggleItem(selectedColors, setSelectedColors, c.hex)}
-                          title={c.name}
-                          className={`w-7 h-7 rounded-full transition-all ${
-                            selectedColors.includes(c.hex) ? 'ring-2 ring-offset-2 ring-primary-700 scale-110' : 'hover:scale-110'
+                          className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-all text-left ${
+                            selectedColors.includes(c.hex)
+                              ? 'bg-primary-900 border-primary-900 text-cream-50'
+                              : 'border-cream-400 text-primary-700 hover:border-primary-700 bg-white'
                           }`}
-                          style={{ backgroundColor: c.hex }}
-                        />
+                        >
+                          <span className="w-4 h-4 rounded-full flex-shrink-0 border border-cream-300" style={{ backgroundColor: c.hex }} />
+                          {c.name}
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -224,7 +227,7 @@ export default function ShopPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6 page-enter">
-                {products.map(p => <ProductCard key={p.id} product={p} />)}
+                {products.map(p => <ProductCard key={p.id} product={p} palette={availableColors} />)}
               </div>
             )}
 

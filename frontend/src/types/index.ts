@@ -1,3 +1,11 @@
+export interface ProductSizeColor {
+  id?: number;
+  size: string;
+  color: string; // empty string = sem cor específica
+  quantity: number;
+}
+
+/** @deprecated use size_colors instead */
 export interface ProductSize {
   id?: number;
   size: string;
@@ -30,6 +38,8 @@ export interface Product {
   primary_image?: string;
   images?: ProductImage[];
   videos?: ProductVideo[];
+  size_colors?: ProductSizeColor[];
+  /** @deprecated computed from size_colors */
   sizes?: ProductSize[];
 }
 
@@ -37,6 +47,8 @@ export interface CartItem {
   product: Product;
   quantity: number;
   size: string;
+  color?: string;
+  colorName?: string;
   image: string;
 }
 
@@ -55,6 +67,7 @@ export interface OrderItem {
   primary_image?: string;
   quantity: number;
   size?: string;
+  color?: string;
   sold_price: number;
 }
 

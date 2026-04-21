@@ -15,6 +15,7 @@ export default function CartPanel() {
     let msg = `🦩 *Olá! Gostaria de finalizar meu pedido na Flamingo Clothes:*\n\n`;
     items.forEach((item, i) => {
       msg += `*${i + 1}. ${item.product.name}*\n`;
+      if (item.color) msg += `   Cor: ${item.colorName || item.color}\n`;
       msg += `   Tamanho: ${item.size}\n`;
       msg += `   Qtd: ${item.quantity}\n`;
       msg += `   Preço unit.: ${fmt(item.product.price)}\n`;
@@ -73,7 +74,7 @@ export default function CartPanel() {
             </div>
           ) : (
             items.map(item => (
-              <div key={`${item.product.id}-${item.size}`} className="flex gap-3 bg-cream-50 rounded-xl p-3">
+              <div key={`${item.product.id}-${item.size}-${item.color || ''}`} className="flex gap-3 bg-cream-50 rounded-xl p-3">
                 <img
                   src={item.image}
                   alt={item.product.name}
@@ -82,22 +83,30 @@ export default function CartPanel() {
                 />
                 <div className="flex-1 min-w-0">
                   <p className="font-serif text-sm font-semibold text-primary-900 leading-tight">{item.product.name}</p>
-                  <p className="text-xs text-primary-600 mt-0.5">Tam: <span className="font-medium">{item.size}</span></p>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                    {item.color && (
+                      <span className="flex items-center gap-1 text-xs text-primary-600">
+                        <span className="w-3 h-3 rounded-full border border-cream-400 flex-shrink-0" style={{ backgroundColor: item.color }} />
+                        {item.colorName || item.color}
+                      </span>
+                    )}
+                    <p className="text-xs text-primary-600">Tam: <span className="font-medium">{item.size}</span></p>
+                  </div>
                   <p className="text-sm font-bold text-primary-800 mt-1">{fmt(item.product.price)}</p>
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center border border-cream-400 rounded-lg overflow-hidden">
                       <button
-                        onClick={() => updateQty(item.product.id, item.size, item.quantity - 1)}
+                        onClick={() => updateQty(item.product.id, item.size, item.quantity - 1, item.color)}
                         className="px-2.5 py-1 text-primary-700 hover:bg-cream-200 transition-colors text-sm font-medium"
                       >−</button>
                       <span className="px-3 py-1 text-sm font-medium text-primary-900 min-w-[2rem] text-center">{item.quantity}</span>
                       <button
-                        onClick={() => updateQty(item.product.id, item.size, item.quantity + 1)}
+                        onClick={() => updateQty(item.product.id, item.size, item.quantity + 1, item.color)}
                         className="px-2.5 py-1 text-primary-700 hover:bg-cream-200 transition-colors text-sm font-medium"
                       >+</button>
                     </div>
                     <button
-                      onClick={() => removeItem(item.product.id, item.size)}
+                      onClick={() => removeItem(item.product.id, item.size, item.color)}
                       className="text-red-400 hover:text-red-600 transition-colors p-1"
                       title="Remover"
                     >

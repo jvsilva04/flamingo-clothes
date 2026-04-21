@@ -12,6 +12,7 @@ export const pool = new Pool({
 export async function initDb() {
   const client = await pool.connect();
   try {
+    // ── Create tables ────────────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS admin_users (
         id SERIAL PRIMARY KEY,
@@ -55,6 +56,15 @@ export async function initDb() {
         quantity INTEGER NOT NULL DEFAULT 0
       );
 
+      CREATE TABLE IF NOT EXISTS product_size_colors (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER REFERENCES products(id) ON DELETE CASCADE,
+        size VARCHAR(20) NOT NULL,
+        color VARCHAR(20) NOT NULL DEFAULT '',
+        quantity INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (product_id, size, color)
+      );
+
       CREATE TABLE IF NOT EXISTS customers (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
@@ -84,6 +94,7 @@ export async function initDb() {
         product_id INTEGER REFERENCES products(id),
         quantity INTEGER NOT NULL,
         size VARCHAR(20),
+        color VARCHAR(20),
         sold_price DECIMAL(10,2) NOT NULL
       );
 
@@ -95,12 +106,38 @@ export async function initDb() {
       );
     `);
 
-    // Create default admin if not exists
+    // ── Migrations for existing databases ────────────────────────────────────
+    // Add color column to order_items if it doesn't exist yet
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name='order_items' AND column_name='color'
+        ) THEN
+          ALTER TABLE order_items ADD COLUMN color VARCHAR(20);
+        END IF;
+      END$$;
+    `);
+
+    // Migrate existing product_sizes → product_size_colors (color = '' means no specific color)
+    await client.query(`
+      INSERT INTO product_size_colors (product_id, size, color, quantity)
+      SELECT ps.product_id, ps.size, '', ps.quantity
+      FROM product_sizes ps
+      WHERE NOT EXISTS (
+        SELECT 1 FROM product_size_colors psc
+        WHERE psc.product_id = ps.product_id
+          AND psc.size = ps.size
+          AND psc.color = ''
+      )
+    `);
+
+    // ── Seed admin user ───────────────────────────────────────────────────────
     const adminExists = await client.query(
       'SELECT id FROM admin_users WHERE username = $1',
       [process.env.ADMIN_USERNAME || 'admin']
     );
-
     if (adminExists.rows.length === 0) {
       const hash = await bcrypt.hash(process.env.ADMIN_PASSWORD || 'flamingo123', 10);
       await client.query(
@@ -110,7 +147,7 @@ export async function initDb() {
       console.log('Default admin user created');
     }
 
-    // Seed color palette if empty
+    // ── Seed color palette ────────────────────────────────────────────────────
     const paletteExists = await client.query('SELECT id FROM color_palette LIMIT 1');
     if (paletteExists.rows.length === 0) {
       const defaultColors = [
@@ -126,7 +163,7 @@ export async function initDb() {
       }
     }
 
-    // Seed sample products if none exist
+    // ── Seed sample products ──────────────────────────────────────────────────
     const productsExist = await client.query('SELECT id FROM products LIMIT 1');
     if (productsExist.rows.length === 0) {
       await seedProducts(client);
@@ -139,35 +176,29 @@ export async function initDb() {
 }
 
 async function seedProducts(client: any) {
-  const categories = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
-  const colors = ['#8B2020', '#A0522D', '#D2691E', '#F5DEB3', '#1C1C1C', '#2F2F2F'];
-  const sizes = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
+  const sizes = ['PP', 'P', 'M', 'G', 'GG'];
 
   const products = [
-    { name: 'Vestido Floral Midi', category: 'Vestidos', price: 99.90, cost: 45.00, colors: ['#8B2020', '#A0522D'], description: 'Vestido midi floral com tecido leve e fluido, perfeito para o dia a dia. Comprimento midi com estampa floral exclusiva.' },
-    { name: 'Vestido Canelado', category: 'Vestidos', price: 89.90, cost: 38.00, colors: ['#8B2020', '#1C1C1C'], description: 'Vestido canelado justo com alças finas. Tecido canelado de alta qualidade com ótimo caimento.' },
-    { name: 'Blazer Alfaiataria', category: 'Conjuntos', price: 149.90, cost: 65.00, colors: ['#F5DEB3', '#1C1C1C'], description: 'Blazer de alfaiataria clássico com botões dourados. Ideal para looks casuais e formais.' },
-    { name: 'Vestido Linho', category: 'Vestidos', price: 119.90, cost: 52.00, colors: ['#F5DEB3', '#D2691E'], description: 'Vestido de linho com decote V e cinto tressê. Tecido de linho puro, fresco e elegante.' },
-    { name: 'Vestido Slip Dress', category: 'Vestidos', price: 79.90, cost: 34.00, colors: ['#1C1C1C', '#8B2020'], description: 'Slip dress com alças ajustáveis e renda na barra. Tecido acetinado com acabamento premium.' },
-    { name: 'Vestido Transpassado', category: 'Vestidos', price: 99.90, cost: 45.00, colors: ['#8B2020', '#A0522D'], description: 'Vestido transpassado com manga longa e amarração na cintura. Design elegante e versátil.' },
-    { name: 'Camisa Clássica', category: 'Blusas', price: 69.90, cost: 28.00, colors: ['#F5DEB3', '#1C1C1C'], description: 'Camisa clássica com botões e colarinho. Corte reto com tecido de algodão respirável.' },
-    { name: 'Conjunto Alfaiataria', category: 'Conjuntos', price: 199.90, cost: 88.00, colors: ['#8B2020', '#1C1C1C'], description: 'Conjunto de blazer e calça de alfaiataria. Visual sofisticado e moderno para todas as ocasiões.' },
-    { name: 'Camisa Decote V', category: 'Blusas', price: 59.90, cost: 24.00, colors: ['#F5DEB3', '#8B2020'], description: 'Camisa com decote V e botões frontais. Tecido leve com caimento impecável.' },
-    { name: 'Saia Midi Plissada', category: 'Saias', price: 89.90, cost: 38.00, colors: ['#8B2020', '#A0522D'], description: 'Saia midi plissada com cós elástico. Movimento fluido e elegante para qualquer ocasião.' },
-    { name: 'Macacão Pantacourt', category: 'Macacões', price: 129.90, cost: 56.00, colors: ['#1C1C1C', '#8B2020'], description: 'Macacão pantacourt com decote V e manga curta. Modelagem moderna e confortável.' },
-    { name: 'Calça Pantalona', category: 'Calças', price: 99.90, cost: 44.00, colors: ['#1C1C1C', '#A0522D'], description: 'Calça pantalona de cintura alta com pernas largas. Tecido fluido com ótimo caimento.' },
+    { name: 'Vestido Floral Midi', category: 'Vestidos', price: 99.90, cost: 45.00, colors: ['#8b2020', '#a0522d'], description: 'Vestido midi floral com tecido leve e fluido, perfeito para o dia a dia.' },
+    { name: 'Vestido Canelado', category: 'Vestidos', price: 89.90, cost: 38.00, colors: ['#8b2020', '#1c1c1c'], description: 'Vestido canelado justo com alças finas.' },
+    { name: 'Blazer Alfaiataria', category: 'Conjuntos', price: 149.90, cost: 65.00, colors: ['#f5deb3', '#1c1c1c'], description: 'Blazer de alfaiataria clássico com botões dourados.' },
+    { name: 'Vestido Linho', category: 'Vestidos', price: 119.90, cost: 52.00, colors: ['#f5deb3', '#a0522d'], description: 'Vestido de linho com decote V e cinto tressê.' },
+    { name: 'Vestido Slip Dress', category: 'Vestidos', price: 79.90, cost: 34.00, colors: ['#1c1c1c', '#8b2020'], description: 'Slip dress com alças ajustáveis e renda na barra.' },
+    { name: 'Camisa Clássica', category: 'Blusas', price: 69.90, cost: 28.00, colors: ['#f5deb3', '#1c1c1c'], description: 'Camisa clássica com botões e colarinho.' },
+    { name: 'Conjunto Alfaiataria', category: 'Conjuntos', price: 199.90, cost: 88.00, colors: ['#8b2020', '#1c1c1c'], description: 'Conjunto de blazer e calça de alfaiataria.' },
+    { name: 'Saia Midi Plissada', category: 'Saias', price: 89.90, cost: 38.00, colors: ['#8b2020', '#a0522d'], description: 'Saia midi plissada com cós elástico.' },
+    { name: 'Macacão Pantacourt', category: 'Macacões', price: 129.90, cost: 56.00, colors: ['#1c1c1c', '#8b2020'], description: 'Macacão pantacourt com decote V e manga curta.' },
+    { name: 'Calça Pantalona', category: 'Calças', price: 99.90, cost: 44.00, colors: ['#1c1c1c', '#a0522d'], description: 'Calça pantalona de cintura alta com pernas largas.' },
   ];
 
-  const placeholderImages: { [key: string]: string } = {
+  const placeholderImages: Record<string, string> = {
     'Vestido Floral Midi': 'https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?w=400&q=80',
     'Vestido Canelado': 'https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=400&q=80',
     'Blazer Alfaiataria': 'https://images.unsplash.com/photo-1594938298603-c8148c4b5c7a?w=400&q=80',
     'Vestido Linho': 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=400&q=80',
     'Vestido Slip Dress': 'https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=400&q=80',
-    'Vestido Transpassado': 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?w=400&q=80',
     'Camisa Clássica': 'https://images.unsplash.com/photo-1585487000160-6ebcfceb0d03?w=400&q=80',
     'Conjunto Alfaiataria': 'https://images.unsplash.com/photo-1603400521630-9f2de124b33b?w=400&q=80',
-    'Camisa Decote V': 'https://images.unsplash.com/photo-1551163943-3f6a855d1153?w=400&q=80',
     'Saia Midi Plissada': 'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?w=400&q=80',
     'Macacão Pantacourt': 'https://images.unsplash.com/photo-1509631179647-0177331693ae?w=400&q=80',
     'Calça Pantalona': 'https://images.unsplash.com/photo-1506629082955-511b1aa562c8?w=400&q=80',
@@ -175,26 +206,28 @@ async function seedProducts(client: any) {
 
   for (const product of products) {
     const result = await client.query(
-      `INSERT INTO products (name, description, price, cost, category, colors) 
+      `INSERT INTO products (name, description, price, cost, category, colors)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
       [product.name, product.description, product.price, product.cost, product.category, product.colors]
     );
     const productId = result.rows[0].id;
 
-    // Add image
     const imgUrl = placeholderImages[product.name] || 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=400&q=80';
     await client.query(
       'INSERT INTO product_images (product_id, url, is_primary) VALUES ($1, $2, TRUE)',
       [productId, imgUrl]
     );
 
-    // Add sizes
-    const productSizes = sizes.slice(0, Math.floor(Math.random() * 3) + 3);
+    // Seed size+color combinations
+    const productSizes = sizes.slice(0, Math.floor(Math.random() * 2) + 3);
     for (const size of productSizes) {
-      await client.query(
-        'INSERT INTO product_sizes (product_id, size, quantity) VALUES ($1, $2, $3)',
-        [productId, size, Math.floor(Math.random() * 10) + 2]
-      );
+      for (const color of product.colors) {
+        const qty = Math.floor(Math.random() * 8) + 1;
+        await client.query(
+          'INSERT INTO product_size_colors (product_id, size, color, quantity) VALUES ($1, $2, $3, $4)',
+          [productId, size, color, qty]
+        );
+      }
     }
   }
 

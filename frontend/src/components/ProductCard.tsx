@@ -5,27 +5,47 @@ import { useCart } from '../context/CartContext';
 
 interface Props {
   product: Product;
+  palette?: { hex: string; name: string }[];
 }
 
 function fmt(n: number) {
   return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-export default function ProductCard({ product }: Props) {
+export default function ProductCard({ product, palette = [] }: Props) {
   const navigate = useNavigate();
   const { addItem } = useCart();
+  const colorNameMap: Record<string, string> = {};
+  for (const c of palette) colorNameMap[c.hex] = c.name;
 
   const image = product.primary_image || product.images?.[0]?.url || '';
-  const sizes = product.sizes?.filter(s => s.quantity > 0) || [];
-  const defaultSize = sizes[0]?.size || '';
+
+  // Aggregate available sizes from size_colors
+  const sizeMap: Record<string, number> = {};
+  for (const sc of product.size_colors || []) {
+    sizeMap[sc.size] = (sizeMap[sc.size] || 0) + sc.quantity;
+  }
+  const availSizes = Object.entries(sizeMap).filter(([, qty]) => qty > 0).map(([size]) => size);
+
+  // Unique colors with stock
+  const colorSet = new Set<string>();
+  for (const sc of product.size_colors || []) {
+    if (sc.color && sc.quantity > 0) colorSet.add(sc.color);
+  }
+  const availColors = Array.from(colorSet);
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!defaultSize) {
+    // If multiple colors or sizes need selection, go to product page
+    if (availColors.length > 1 || !availSizes.length) {
       navigate(`/produto/${product.id}`);
       return;
     }
-    addItem(product, defaultSize, 1);
+    const color = availColors.length === 1 ? availColors[0] : undefined;
+    const colorName = color ? (colorNameMap[color] || color) : undefined;
+    const defaultSize = availSizes[0];
+    if (!defaultSize) { navigate(`/produto/${product.id}`); return; }
+    addItem(product, defaultSize, 1, color, colorName);
   };
 
   return (
@@ -57,9 +77,9 @@ export default function ProductCard({ product }: Props) {
         {/* Quick sizes overlay */}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/50 to-transparent p-3 translate-y-full group-hover:translate-y-0 transition-transform duration-300">
           <div className="flex flex-wrap gap-1">
-            {sizes.slice(0, 6).map(s => (
-              <span key={s.size} className="text-xs bg-white/90 text-primary-900 px-1.5 py-0.5 rounded font-medium">
-                {s.size}
+            {availSizes.slice(0, 6).map(s => (
+              <span key={s} className="text-xs bg-white/90 text-primary-900 px-1.5 py-0.5 rounded font-medium">
+                {s}
               </span>
             ))}
           </div>

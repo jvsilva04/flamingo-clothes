@@ -4,6 +4,20 @@ import { requireAuth } from '../middleware/auth';
 
 export const productsRouter = Router();
 
+// Subquery that returns size_colors for a product
+const sizeColorsSubquery = (alias: string) => `
+  (SELECT json_agg(json_build_object('id', psc.id, 'size', psc.size, 'color', psc.color, 'quantity', psc.quantity)
+           ORDER BY psc.size, psc.color)
+   FROM product_size_colors psc WHERE psc.product_id = ${alias}.id)
+`;
+
+// Aggregate sizes (total per size) for listing
+const sizesAggSubquery = (alias: string) => `
+  (SELECT json_agg(json_build_object('size', sub.size, 'quantity', sub.total) ORDER BY sub.size)
+   FROM (SELECT size, SUM(quantity) AS total
+         FROM product_size_colors WHERE product_id = ${alias}.id GROUP BY size) sub)
+`;
+
 // GET /api/products - list with filters
 productsRouter.get('/', async (req: Request, res: Response) => {
   const {
@@ -37,7 +51,10 @@ productsRouter.get('/', async (req: Request, res: Response) => {
     params.push(parseFloat(maxPrice));
   }
   if (size) {
-    conditions.push(`EXISTS (SELECT 1 FROM product_sizes ps WHERE ps.product_id = p.id AND ps.size = $${paramIdx++} AND ps.quantity > 0)`);
+    conditions.push(`EXISTS (
+      SELECT 1 FROM product_size_colors psc
+      WHERE psc.product_id = p.id AND psc.size = $${paramIdx++} AND psc.quantity > 0
+    )`);
     params.push(size);
   }
 
@@ -59,10 +76,10 @@ productsRouter.get('/', async (req: Request, res: Response) => {
     const total = parseInt(countResult.rows[0].count);
 
     const result = await pool.query(
-      `SELECT p.*, 
+      `SELECT p.*,
         (SELECT url FROM product_images WHERE product_id = p.id AND is_primary = TRUE LIMIT 1) as primary_image,
-        (SELECT json_agg(json_build_object('id', ps.id, 'size', ps.size, 'quantity', ps.quantity) ORDER BY ps.size) 
-         FROM product_sizes ps WHERE ps.product_id = p.id) as sizes
+        ${sizesAggSubquery('p')} as sizes,
+        ${sizeColorsSubquery('p')} as size_colors
        FROM products p
        ${where}
        GROUP BY p.id
@@ -83,6 +100,34 @@ productsRouter.get('/', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/products/meta/categories
+productsRouter.get('/meta/categories', async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(
+      'SELECT DISTINCT category FROM products WHERE active = TRUE AND category IS NOT NULL ORDER BY category'
+    );
+    res.json(result.rows.map(r => r.category));
+  } catch {
+    res.status(500).json({ error: 'Erro interno' });
+  }
+});
+
+// GET /api/products/meta/colors
+productsRouter.get('/meta/colors', async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      WITH used AS (SELECT DISTINCT LOWER(unnest(colors)) AS hex FROM products WHERE active = TRUE)
+      SELECT u.hex, COALESCE(cp.name, u.hex) AS name
+      FROM used u
+      LEFT JOIN color_palette cp ON cp.hex = u.hex
+      ORDER BY u.hex
+    `);
+    res.json(result.rows);
+  } catch {
+    res.status(500).json({ error: 'Erro interno' });
+  }
+});
+
 // GET /api/products/:id - single product with all details
 productsRouter.get('/:id', async (req: Request, res: Response) => {
   try {
@@ -92,8 +137,7 @@ productsRouter.get('/:id', async (req: Request, res: Response) => {
          FROM product_images pi WHERE pi.product_id = p.id) as images,
         (SELECT json_agg(json_build_object('id', pv.id, 'url', pv.url) ORDER BY pv.id)
          FROM product_videos pv WHERE pv.product_id = p.id) as videos,
-        (SELECT json_agg(json_build_object('id', ps.id, 'size', ps.size, 'quantity', ps.quantity) ORDER BY ps.size)
-         FROM product_sizes ps WHERE ps.product_id = p.id) as sizes
+        ${sizeColorsSubquery('p')} as size_colors
       FROM products p WHERE p.id = $1
     `, [req.params.id]);
 
@@ -108,13 +152,13 @@ productsRouter.get('/:id', async (req: Request, res: Response) => {
 
 // POST /api/products - create (admin)
 productsRouter.post('/', requireAuth, async (req: Request, res: Response) => {
-  const { name, description, price, cost, category, colors, images, videos, sizes } = req.body;
+  const { name, description, price, cost, category, colors, images, videos, sizeColors } = req.body;
 
   if (!name || !description || !price || !cost) {
     return res.status(400).json({ error: 'Campos obrigatórios: nome, descrição, preço, custo' });
   }
-  if (!sizes || sizes.length === 0) {
-    return res.status(400).json({ error: 'Adicione pelo menos um tamanho' });
+  if (!sizeColors || sizeColors.length === 0) {
+    return res.status(400).json({ error: 'Adicione pelo menos um tamanho e cor' });
   }
   if (!images || images.length === 0) {
     return res.status(400).json({ error: 'Adicione pelo menos uma foto' });
@@ -147,10 +191,10 @@ productsRouter.post('/', requireAuth, async (req: Request, res: Response) => {
       }
     }
 
-    for (const s of sizes) {
+    for (const sc of sizeColors) {
       await client.query(
-        'INSERT INTO product_sizes (product_id, size, quantity) VALUES ($1, $2, $3)',
-        [productId, s.size, parseInt(s.quantity)]
+        'INSERT INTO product_size_colors (product_id, size, color, quantity) VALUES ($1, $2, $3, $4)',
+        [productId, sc.size, sc.color || '', parseInt(sc.quantity)]
       );
     }
 
@@ -162,8 +206,7 @@ productsRouter.post('/', requireAuth, async (req: Request, res: Response) => {
          FROM product_images pi WHERE pi.product_id = p.id) as images,
         (SELECT json_agg(json_build_object('id', pv.id, 'url', pv.url))
          FROM product_videos pv WHERE pv.product_id = p.id) as videos,
-        (SELECT json_agg(json_build_object('id', ps.id, 'size', ps.size, 'quantity', ps.quantity))
-         FROM product_sizes ps WHERE ps.product_id = p.id) as sizes
+        ${sizeColorsSubquery('p')} as size_colors
       FROM products p WHERE p.id = $1
     `, [productId]);
 
@@ -179,7 +222,7 @@ productsRouter.post('/', requireAuth, async (req: Request, res: Response) => {
 
 // PUT /api/products/:id - update (admin)
 productsRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
-  const { name, description, price, cost, category, colors, images, videos, sizes, active } = req.body;
+  const { name, description, price, cost, category, colors, images, videos, sizeColors, active } = req.body;
 
   const client = await pool.connect();
   try {
@@ -208,12 +251,12 @@ productsRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
       }
     }
 
-    if (sizes !== undefined) {
-      await client.query('DELETE FROM product_sizes WHERE product_id = $1', [req.params.id]);
-      for (const s of sizes) {
+    if (sizeColors !== undefined) {
+      await client.query('DELETE FROM product_size_colors WHERE product_id = $1', [req.params.id]);
+      for (const sc of sizeColors) {
         await client.query(
-          'INSERT INTO product_sizes (product_id, size, quantity) VALUES ($1, $2, $3)',
-          [req.params.id, s.size, parseInt(s.quantity)]
+          'INSERT INTO product_size_colors (product_id, size, color, quantity) VALUES ($1, $2, $3, $4)',
+          [req.params.id, sc.size, sc.color || '', parseInt(sc.quantity)]
         );
       }
     }
@@ -236,33 +279,5 @@ productsRouter.delete('/:id', requireAuth, async (req: Request, res: Response) =
     res.json({ message: 'Produto removido' });
   } catch {
     res.status(500).json({ error: 'Erro ao remover produto' });
-  }
-});
-
-// GET /api/products/meta/categories
-productsRouter.get('/meta/categories', async (_req: Request, res: Response) => {
-  try {
-    const result = await pool.query(
-      'SELECT DISTINCT category FROM products WHERE active = TRUE AND category IS NOT NULL ORDER BY category'
-    );
-    res.json(result.rows.map(r => r.category));
-  } catch {
-    res.status(500).json({ error: 'Erro interno' });
-  }
-});
-
-// GET /api/products/meta/colors
-productsRouter.get('/meta/colors', async (_req: Request, res: Response) => {
-  try {
-    const result = await pool.query(`
-      WITH used AS (SELECT DISTINCT LOWER(unnest(colors)) AS hex FROM products WHERE active = TRUE)
-      SELECT u.hex, COALESCE(cp.name, u.hex) AS name
-      FROM used u
-      LEFT JOIN color_palette cp ON cp.hex = u.hex
-      ORDER BY u.hex
-    `);
-    res.json(result.rows);
-  } catch {
-    res.status(500).json({ error: 'Erro interno' });
   }
 });

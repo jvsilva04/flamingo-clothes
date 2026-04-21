@@ -5,9 +5,9 @@ interface CartCtx {
   items: CartItem[];
   open: boolean;
   setOpen: (v: boolean) => void;
-  addItem: (product: Product, size: string, qty?: number) => void;
-  removeItem: (productId: number, size: string) => void;
-  updateQty: (productId: number, size: string, qty: number) => void;
+  addItem: (product: Product, size: string, qty?: number, color?: string, colorName?: string) => void;
+  removeItem: (productId: number, size: string, color?: string) => void;
+  updateQty: (productId: number, size: string, qty: number, color?: string) => void;
   clearCart: () => void;
   total: number;
   count: number;
@@ -28,30 +28,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('flamingo_cart', JSON.stringify(items));
   }, [items]);
 
-  const addItem = (product: Product, size: string, qty = 1) => {
+  const addItem = (product: Product, size: string, qty = 1, color?: string, colorName?: string) => {
     setItems(prev => {
-      const existing = prev.find(i => i.product.id === product.id && i.size === size);
+      const existing = prev.find(i => i.product.id === product.id && i.size === size && (i.color || '') === (color || ''));
       if (existing) {
         return prev.map(i =>
-          i.product.id === product.id && i.size === size
+          i.product.id === product.id && i.size === size && (i.color || '') === (color || '')
             ? { ...i, quantity: i.quantity + qty }
             : i
         );
       }
       const image = product.primary_image || product.images?.[0]?.url || '';
-      return [...prev, { product, quantity: qty, size, image }];
+      return [...prev, { product, quantity: qty, size, color, colorName, image }];
     });
     setOpen(true);
   };
 
-  const removeItem = (productId: number, size: string) => {
-    setItems(prev => prev.filter(i => !(i.product.id === productId && i.size === size)));
+  const removeItem = (productId: number, size: string, color?: string) => {
+    setItems(prev => prev.filter(i => !(i.product.id === productId && i.size === size && (i.color || '') === (color || ''))));
   };
 
-  const updateQty = (productId: number, size: string, qty: number) => {
-    if (qty <= 0) { removeItem(productId, size); return; }
+  const updateQty = (productId: number, size: string, qty: number, color?: string) => {
+    if (qty <= 0) { removeItem(productId, size, color); return; }
     setItems(prev => prev.map(i =>
-      i.product.id === productId && i.size === size ? { ...i, quantity: qty } : i
+      i.product.id === productId && i.size === size && (i.color || '') === (color || '') ? { ...i, quantity: qty } : i
     ));
   };
 

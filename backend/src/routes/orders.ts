@@ -9,13 +9,45 @@ const orderSelect = `
     c.name as customer_name, c.email as customer_email, c.phone as customer_phone,
     (SELECT json_agg(json_build_object(
       'id', oi.id, 'product_id', oi.product_id, 'quantity', oi.quantity,
-      'size', oi.size, 'sold_price', oi.sold_price,
+      'size', oi.size, 'color', oi.color, 'sold_price', oi.sold_price,
       'product_name', p.name,
       'primary_image', (SELECT url FROM product_images WHERE product_id = p.id AND is_primary = TRUE LIMIT 1)
     )) FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = o.id) as items
   FROM orders o
   LEFT JOIN customers c ON c.id = o.customer_id
 `;
+
+// Deduct stock for a list of order items
+async function deductStock(client: any, items: any[]) {
+  for (const item of items) {
+    if (!item.size) continue;
+    const color = item.color || '';
+    await client.query(
+      `UPDATE product_size_colors
+       SET quantity = GREATEST(0, quantity - $1)
+       WHERE product_id = $2 AND size = $3 AND color = $4`,
+      [item.quantity, item.product_id, item.size, color]
+    );
+  }
+}
+
+// Restore stock for existing order items (before update or delete)
+async function restoreStock(client: any, orderId: number) {
+  const existing = await client.query(
+    'SELECT product_id, size, color, quantity FROM order_items WHERE order_id = $1',
+    [orderId]
+  );
+  for (const item of existing.rows) {
+    if (!item.size) continue;
+    const color = item.color || '';
+    await client.query(
+      `UPDATE product_size_colors
+       SET quantity = quantity + $1
+       WHERE product_id = $2 AND size = $3 AND color = $4`,
+      [item.quantity, item.product_id, item.size, color]
+    );
+  }
+}
 
 ordersRouter.get('/', requireAuth, async (req: Request, res: Response) => {
   const { customer, product, minValue, maxValue, startDate, endDate, paymentStatus, page = '1', limit = '20' } = req.query as Record<string, string>;
@@ -94,6 +126,7 @@ ordersRouter.post('/', requireAuth, async (req: Request, res: Response) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
     const orderResult = await client.query(
       `INSERT INTO orders (customer_id, total_value, payment_method, installments, interest_rate, order_date, payment_status, notes)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
@@ -103,10 +136,13 @@ ordersRouter.post('/', requireAuth, async (req: Request, res: Response) => {
 
     for (const item of items) {
       await client.query(
-        'INSERT INTO order_items (order_id, product_id, quantity, size, sold_price) VALUES ($1, $2, $3, $4, $5)',
-        [orderId, item.product_id, item.quantity, item.size || null, parseFloat(item.sold_price)]
+        'INSERT INTO order_items (order_id, product_id, quantity, size, color, sold_price) VALUES ($1, $2, $3, $4, $5, $6)',
+        [orderId, item.product_id, item.quantity, item.size || null, item.color || null, parseFloat(item.sold_price)]
       );
     }
+
+    // Deduct stock
+    await deductStock(client, items);
 
     await client.query('COMMIT');
     const full = await pool.query(`${orderSelect} WHERE o.id = $1`, [orderId]);
@@ -125,6 +161,7 @@ ordersRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
     await client.query(
       `UPDATE orders SET customer_id=$1, total_value=$2, payment_method=$3, installments=$4, interest_rate=$5,
        order_date=$6, payment_status=$7, notes=$8, updated_at=NOW() WHERE id=$9`,
@@ -132,13 +169,19 @@ ordersRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
     );
 
     if (items !== undefined) {
+      // Restore stock for old items before replacing
+      await restoreStock(client, parseInt(req.params.id));
+
       await client.query('DELETE FROM order_items WHERE order_id = $1', [req.params.id]);
       for (const item of items) {
         await client.query(
-          'INSERT INTO order_items (order_id, product_id, quantity, size, sold_price) VALUES ($1, $2, $3, $4, $5)',
-          [req.params.id, item.product_id, item.quantity, item.size || null, parseFloat(item.sold_price)]
+          'INSERT INTO order_items (order_id, product_id, quantity, size, color, sold_price) VALUES ($1, $2, $3, $4, $5, $6)',
+          [req.params.id, item.product_id, item.quantity, item.size || null, item.color || null, parseFloat(item.sold_price)]
         );
       }
+
+      // Deduct stock for new items
+      await deductStock(client, items);
     }
 
     await client.query('COMMIT');
@@ -154,10 +197,19 @@ ordersRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
 });
 
 ordersRouter.delete('/:id', requireAuth, async (req: Request, res: Response) => {
+  const client = await pool.connect();
   try {
-    await pool.query('DELETE FROM orders WHERE id = $1', [req.params.id]);
+    await client.query('BEGIN');
+    // Restore stock before deleting
+    await restoreStock(client, parseInt(req.params.id));
+    await client.query('DELETE FROM orders WHERE id = $1', [req.params.id]);
+    await client.query('COMMIT');
     res.json({ message: 'Pedido removido' });
-  } catch {
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error(err);
     res.status(500).json({ error: 'Erro ao remover pedido' });
+  } finally {
+    client.release();
   }
 });

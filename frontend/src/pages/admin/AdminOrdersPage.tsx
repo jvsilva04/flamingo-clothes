@@ -20,7 +20,7 @@ const statusColors: Record<string, string> = { paid: 'bg-green-100 text-green-70
 
 interface OrderItemForm {
   product_id: string; product_name: string;
-  quantity: string; size: string; sold_price: string;
+  quantity: string; size: string; color: string; sold_price: string;
 }
 
 interface FormData {
@@ -29,8 +29,10 @@ interface FormData {
   order_date: string; payment_status: string; notes: string;
 }
 
+const emptyItem = (): OrderItemForm => ({ product_id: '', product_name: '', quantity: '1', size: '', color: '', sold_price: '' });
+
 const emptyForm: FormData = {
-  customer_id: '', items: [{ product_id: '', product_name: '', quantity: '1', size: '', sold_price: '' }],
+  customer_id: '', items: [emptyItem()],
   payment_method: 'pix', installments: '1', interest_rate: '',
   order_date: new Date().toISOString().split('T')[0], payment_status: 'unpaid', notes: '',
 };
@@ -74,7 +76,10 @@ export default function AdminOrdersPage() {
   useEffect(() => { load(); }, [page, filterCustomer, filterProduct, filterStatus, filterStart, filterEnd]);
 
   const loadSelectData = async () => {
-    const [c, p] = await Promise.all([getCustomers({ limit: '200' }), getProducts({ limit: '200' })]);
+    const [c, p] = await Promise.all([
+      getCustomers({ limit: '200' }),
+      getProducts({ limit: '200' }),
+    ]);
     setCustomers(c.customers);
     setProducts(p.products);
   };
@@ -96,6 +101,7 @@ export default function AdminOrdersPage() {
         product_name: i.product_name || '',
         quantity: String(i.quantity),
         size: i.size || '',
+        color: i.color || '',
         sold_price: String(i.sold_price),
       })) || [],
       payment_method: o.payment_method,
@@ -108,22 +114,51 @@ export default function AdminOrdersPage() {
     setShowModal(true);
   };
 
-  const addItem = () => setForm(f => ({
-    ...f,
-    items: [...f.items, { product_id: '', product_name: '', quantity: '1', size: '', sold_price: '' }],
-  }));
-  const removeItem = (i: number) => setForm(f => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }));
+  const addItem = () => setForm(f => ({ ...f, items: [...f.items, emptyItem()] }));
+  const removeItemRow = (i: number) => setForm(f => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }));
   const updateItem = (i: number, key: keyof OrderItemForm, val: string) =>
     setForm(f => ({ ...f, items: f.items.map((it, idx) => idx === i ? { ...it, [key]: val } : it) }));
 
   const onProductSelect = (i: number, productId: string) => {
     const p = products.find(pr => String(pr.id) === productId);
     updateItem(i, 'product_id', productId);
+    updateItem(i, 'size', '');
+    updateItem(i, 'color', '');
     if (p) {
       updateItem(i, 'product_name', p.name);
       updateItem(i, 'sold_price', String(p.price));
+      // Auto-select first color if product has colors
+      const colors = getProductColorsForOrder(p);
+      if (colors.length === 1) updateItem(i, 'color', colors[0]);
     }
   };
+
+  const onColorSelect = (i: number, color: string) => {
+    updateItem(i, 'color', color);
+    updateItem(i, 'size', ''); // reset size when color changes
+  };
+
+  // Get unique colors from product's size_colors
+  function getProductColorsForOrder(p: Product): string[] {
+    if (!p.size_colors) return p.colors || [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const sc of p.size_colors) {
+      if (sc.color && sc.quantity > 0 && !seen.has(sc.color)) {
+        seen.add(sc.color);
+        result.push(sc.color);
+      }
+    }
+    return result;
+  }
+
+  // Get available sizes for a product+color combo
+  function getSizesForColor(p: Product, color: string) {
+    if (!p.size_colors) return [];
+    return p.size_colors
+      .filter(sc => sc.color === color && sc.quantity > 0)
+      .map(sc => ({ size: sc.size, quantity: sc.quantity }));
+  }
 
   const computedTotal = form.items.reduce((s, it) => {
     const base = parseFloat(it.sold_price || '0') * parseInt(it.quantity || '1');
@@ -145,6 +180,7 @@ export default function AdminOrdersPage() {
           product_id: parseInt(i.product_id),
           quantity: parseInt(i.quantity),
           size: i.size || null,
+          color: i.color || null,
           sold_price: parseFloat(i.sold_price),
         })),
         total_value: finalTotal,
@@ -305,25 +341,72 @@ export default function AdminOrdersPage() {
                 <div className="space-y-3">
                   {form.items.map((item, i) => {
                     const selectedProduct = products.find(p => String(p.id) === item.product_id);
-                    const availSizes = selectedProduct?.sizes?.filter(s => s.quantity > 0) || [];
+                    const availColors = selectedProduct ? getProductColorsForOrder(selectedProduct) : [];
+                    const hasColors = availColors.length > 0;
+                    const availSizes = selectedProduct && item.color
+                      ? getSizesForColor(selectedProduct, item.color)
+                      : (selectedProduct?.size_colors
+                          ?.filter(sc => !sc.color && sc.quantity > 0)
+                          .map(sc => ({ size: sc.size, quantity: sc.quantity })) || []);
+
                     return (
                       <div key={i} className="bg-cream-50 rounded-xl p-3 space-y-2">
                         <div className="flex items-start gap-2">
                           <div className="flex-1 space-y-2">
+                            {/* Product select */}
                             <select value={item.product_id} onChange={e => onProductSelect(i, e.target.value)} className="input text-sm">
                               <option value="">Selecione o produto...</option>
                               {products.map(p => <option key={p.id} value={String(p.id)}>{p.name} — {fmt(p.price)}</option>)}
                             </select>
-                            <div className="grid grid-cols-3 gap-2">
-                              <select value={item.size} onChange={e => updateItem(i, 'size', e.target.value)} className="input text-sm">
+
+                            {/* Color + Size + Qty + Price */}
+                            <div className={`grid gap-2 ${hasColors ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+                              {/* Color selector (only if product has colors) */}
+                              {hasColors && (
+                                <div className="flex items-center gap-1">
+                                  {item.color && (
+                                    <span className="w-5 h-5 rounded-full border border-cream-300 flex-shrink-0" style={{ backgroundColor: item.color }} />
+                                  )}
+                                  <select
+                                    value={item.color}
+                                    onChange={e => onColorSelect(i, e.target.value)}
+                                    className="input text-sm flex-1"
+                                  >
+                                    <option value="">Cor</option>
+                                    {availColors.map(c => <option key={c} value={c}>{c}</option>)}
+                                  </select>
+                                </div>
+                              )}
+
+                              {/* Size selector */}
+                              <select
+                                value={item.size}
+                                onChange={e => updateItem(i, 'size', e.target.value)}
+                                className="input text-sm"
+                              >
                                 <option value="">Tamanho</option>
-                                {availSizes.map(s => <option key={s.size}>{s.size}</option>)}
+                                {availSizes.map(s => (
+                                  <option key={s.size} value={s.size}>{s.size} ({s.quantity} un.)</option>
+                                ))}
                               </select>
-                              <input type="number" min="1" value={item.quantity} onChange={e => updateItem(i, 'quantity', e.target.value)} className="input text-sm" placeholder="Qtd" />
-                              <input type="number" step="0.01" value={item.sold_price} onChange={e => updateItem(i, 'sold_price', e.target.value)} className="input text-sm" placeholder="Preço vendido" />
+
+                              <input
+                                type="number" min="1"
+                                value={item.quantity}
+                                onChange={e => updateItem(i, 'quantity', e.target.value)}
+                                className="input text-sm"
+                                placeholder="Qtd"
+                              />
+                              <input
+                                type="number" step="0.01"
+                                value={item.sold_price}
+                                onChange={e => updateItem(i, 'sold_price', e.target.value)}
+                                className="input text-sm"
+                                placeholder="Preço"
+                              />
                             </div>
                           </div>
-                          <button type="button" onClick={() => removeItem(i)} className="text-red-400 hover:text-red-600 p-1.5 mt-1 flex-shrink-0">
+                          <button type="button" onClick={() => removeItemRow(i)} className="text-red-400 hover:text-red-600 p-1.5 mt-1 flex-shrink-0">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2,0,0,1-2,2H7a2,2,0,0,1-2-2V6"/></svg>
                           </button>
                         </div>

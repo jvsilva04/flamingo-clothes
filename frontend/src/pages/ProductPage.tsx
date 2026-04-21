@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getProduct } from '../api';
-import { Product } from '../types';
+import { getProduct, getColors } from '../api';
+import { Product, ProductSizeColor } from '../types';
 import { useCart } from '../context/CartContext';
 
 function fmt(n: number) {
@@ -15,10 +15,20 @@ export default function ProductPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedSize, setSelectedSize] = useState('');
+  const [selectedColor, setSelectedColor] = useState('');
+  const [colorNames, setColorNames] = useState<Record<string, string>>({});
   const [qty, setQty] = useState(1);
   const [selectedImg, setSelectedImg] = useState(0);
   const [error, setError] = useState('');
   const [added, setAdded] = useState(false);
+
+  useEffect(() => {
+    getColors().then(palette => {
+      const map: Record<string, string> = {};
+      palette.forEach(c => { map[c.hex] = c.name; });
+      setColorNames(map);
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -26,18 +36,78 @@ export default function ProductPage() {
     getProduct(parseInt(id))
       .then(p => {
         setProduct(p);
-        const availSizes = p.sizes?.filter((s: any) => s.quantity > 0) || [];
-        if (availSizes.length > 0) setSelectedSize(availSizes[0].size);
+        // Auto-select if only one color
+        const colors = getProductColors(p);
+        if (colors.length === 1) setSelectedColor(colors[0]);
       })
       .catch(() => navigate('/'))
       .finally(() => setLoading(false));
   }, [id]);
 
+  // Derive unique colors that have at least some stock
+  function getProductColors(p: Product): string[] {
+    if (!p.size_colors) return [];
+    const colorMap: Record<string, number> = {};
+    for (const sc of p.size_colors) {
+      if (!sc.color) continue;
+      colorMap[sc.color] = (colorMap[sc.color] || 0) + sc.quantity;
+    }
+    // Return colors in the order they appear in product.colors (palette order)
+    const palette = p.colors || [];
+    const ordered = palette.filter(c => colorMap[c] !== undefined);
+    // Also add any color in size_colors not in palette
+    for (const c of Object.keys(colorMap)) {
+      if (!ordered.includes(c)) ordered.push(c);
+    }
+    return ordered;
+  }
+
+  // Total stock for a specific color
+  function colorTotalStock(color: string): number {
+    return product?.size_colors
+      ?.filter(sc => sc.color === color)
+      .reduce((s, sc) => s + sc.quantity, 0) ?? 0;
+  }
+
+  // Available sizes given selected color (or all sizes if no color selected)
+  function availableSizesForColor(color: string): ProductSizeColor[] {
+    if (!product?.size_colors) return [];
+    if (!color) {
+      // Aggregate by size across all colors
+      const map: Record<string, number> = {};
+      for (const sc of product.size_colors) {
+        map[sc.size] = (map[sc.size] || 0) + sc.quantity;
+      }
+      return Object.entries(map).map(([size, quantity]) => ({ size, color: '', quantity }));
+    }
+    return product.size_colors.filter(sc => sc.color === color);
+  }
+
+  // Stock for a specific size+color combination
+  function sizeColorStock(size: string, color: string): number {
+    if (!product?.size_colors) return 0;
+    return product.size_colors
+      .filter(sc => sc.size === size && sc.color === color)
+      .reduce((s, sc) => s + sc.quantity, 0);
+  }
+
   const handleAdd = () => {
     if (!product) return;
+    const colors = getProductColors(product);
+    if (colors.length > 0 && !selectedColor) {
+      setError('Selecione uma cor'); return;
+    }
     if (!selectedSize) { setError('Selecione um tamanho'); return; }
+    if (qty < 1) { setError('Informe a quantidade'); return; }
+
+    // Validate stock for selected combo
+    if (selectedColor) {
+      const stock = sizeColorStock(selectedSize, selectedColor);
+      if (stock === 0) { setError('Combinação sem estoque'); return; }
+    }
+
     setError('');
-    addItem(product, selectedSize, qty);
+    addItem(product, selectedSize, qty, selectedColor || undefined, selectedColor ? (colorNames[selectedColor] || selectedColor) : undefined);
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
   };
@@ -60,8 +130,18 @@ export default function ProductPage() {
   if (!product) return null;
 
   const images = product.images || (product.primary_image ? [{ url: product.primary_image, is_primary: true }] : []);
-  const availSizes = product.sizes?.filter(s => s.quantity > 0) || [];
-  const currentSizeInfo = product.sizes?.find(s => s.size === selectedSize);
+  const productColors = getProductColors(product);
+  const sizesForColor = availableSizesForColor(selectedColor);
+  const currentSizeInfo = sizesForColor.find(s => s.size === selectedSize);
+
+  // When color changes, reset size if it's no longer available in the new color
+  const handleColorSelect = (c: string) => {
+    setSelectedColor(c);
+    setError('');
+    const sizesInNewColor = availableSizesForColor(c);
+    const stillAvail = sizesInNewColor.find(s => s.size === selectedSize && s.quantity > 0);
+    if (!stillAvail) setSelectedSize('');
+  };
 
   return (
     <div className="min-h-screen pt-16 bg-cream-50">
@@ -105,7 +185,6 @@ export default function ProductPage() {
                 ))}
               </div>
             )}
-            {/* Videos */}
             {product.videos && product.videos.length > 0 && (
               <div className="space-y-3">
                 <p className="text-sm font-medium text-primary-700">Vídeos do produto</p>
@@ -124,41 +203,67 @@ export default function ProductPage() {
             <h1 className="font-serif text-3xl text-primary-900 mt-2 leading-tight">{product.name}</h1>
             <p className="text-3xl font-bold text-primary-800 mt-4">{fmt(product.price)}</p>
 
-            {/* Colors */}
-            {product.colors && product.colors.length > 0 && (
+            {/* Color selector */}
+            {productColors.length > 0 && (
               <div className="mt-5">
-                <p className="text-sm font-medium text-primary-700 mb-2">Cores disponíveis</p>
-                <div className="flex gap-2">
-                  {product.colors.map((c, i) => (
-                    <span key={i} className="w-7 h-7 rounded-full border-2 border-white shadow-md" style={{ backgroundColor: c }} />
-                  ))}
+                <p className="text-sm font-medium text-primary-700 mb-2">Cor</p>
+                <div className="flex gap-2 flex-wrap">
+                  {productColors.map((c, i) => {
+                    const stock = colorTotalStock(c);
+                    const outOfStock = stock === 0;
+                    const name = colorNames[c] || c;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => !outOfStock && handleColorSelect(c)}
+                        disabled={outOfStock}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full border-2 text-sm font-medium transition-all ${
+                          outOfStock
+                            ? 'opacity-30 cursor-not-allowed border-cream-300 text-primary-400'
+                            : selectedColor === c
+                            ? 'border-primary-900 bg-primary-900 text-cream-50'
+                            : 'border-cream-400 text-primary-700 hover:border-primary-700 bg-white'
+                        }`}
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full flex-shrink-0 border border-white/30"
+                          style={{ backgroundColor: c }}
+                        />
+                        <span className={outOfStock ? 'line-through' : ''}>{name}</span>
+                        {outOfStock && <span className="text-xs">(esgotado)</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* Sizes */}
-            {availSizes.length > 0 && (
+            {/* Size selector */}
+            {sizesForColor.length > 0 && (
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-sm font-medium text-primary-700">Tamanho</p>
-                  {currentSizeInfo && (
-                    <span className="text-xs text-primary-500">{currentSizeInfo.quantity} disponível{currentSizeInfo.quantity > 1 ? 'is' : ''}</span>
+                  {currentSizeInfo && currentSizeInfo.quantity > 0 && (
+                    <span className="text-xs text-primary-500">
+                      {currentSizeInfo.quantity} disponível{currentSizeInfo.quantity > 1 ? 'is' : ''}
+                    </span>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {product.sizes?.map(s => {
+                  {sizesForColor.map(s => {
                     const avail = s.quantity > 0;
                     return (
                       <button
                         key={s.size}
-                        onClick={() => avail && setSelectedSize(s.size)}
+                        onClick={() => { if (avail) { setSelectedSize(s.size); setError(''); } }}
                         disabled={!avail}
                         className={`px-4 py-2 rounded-lg text-sm font-medium border transition-all ${
                           selectedSize === s.size
                             ? 'bg-primary-900 text-cream-50 border-primary-900'
                             : avail
                             ? 'border-cream-500 text-primary-700 hover:border-primary-900'
-                            : 'border-cream-300 text-cream-400 cursor-not-allowed line-through'
+                            : 'border-cream-300 text-cream-400 cursor-not-allowed line-through opacity-40'
                         }`}
                       >{s.size}</button>
                     );
@@ -178,7 +283,7 @@ export default function ProductPage() {
             </div>
 
             {/* Error */}
-            {error && <p className="mt-3 text-red-500 text-sm">{error}</p>}
+            {error && <p className="mt-3 text-red-500 text-sm font-medium">{error}</p>}
 
             {/* Add to cart */}
             <div className="mt-6 space-y-3">

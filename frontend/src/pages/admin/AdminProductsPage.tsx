@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getProducts, createProduct, updateProduct, deleteProduct, uploadImages, uploadVideo, getPalette, addColor, removeColor } from '../../api';
-import { Product, ProductSize } from '../../types';
+import { Product, ProductSizeColor } from '../../types';
 
 const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
-const ALL_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
-
+const ALL_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '36', '38', '40', '42', '44', '46', 'U'];
 
 function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 
@@ -12,14 +11,14 @@ interface FormData {
   name: string; description: string; price: string; cost: string;
   category: string; colors: string[];
   images: string[]; videos: string[];
-  sizes: ProductSize[];
+  sizeColors: ProductSizeColor[];
   active: boolean;
 }
 
 const empty: FormData = {
   name: '', description: '', price: '', cost: '',
   category: '', colors: [], images: [], videos: [],
-  sizes: [{ size: 'M', quantity: 0 }],
+  sizeColors: [],
   active: true,
 };
 
@@ -53,6 +52,14 @@ export default function AdminProductsPage() {
   const [newColor, setNewColor] = useState('#000000');
   const [newColorName, setNewColorName] = useState('');
 
+  // New size+color row
+  const [newSize, setNewSize] = useState('M');
+  const [newSizeColor, setNewSizeColor] = useState('');
+  const [newSizeQty, setNewSizeQty] = useState('0');
+
+  // Delete confirm
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+
   useEffect(() => {
     getPalette().then(setPalette).catch(() => {});
   }, []);
@@ -73,9 +80,6 @@ export default function AdminProductsPage() {
       setPalette(prev => prev.filter(c => c.id !== id));
     } catch { alert('Erro ao remover cor'); }
   };
-
-  // Delete confirm
-  const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -98,17 +102,28 @@ export default function AdminProductsPage() {
 
   useEffect(() => { load(); }, [page, search, filterCat, filterColor, filterSize, filterMin, filterMax]);
 
-  const openCreate = () => { setForm(empty); setEditProduct(null); setShowModal(true); };
+  const openCreate = () => {
+    setForm(empty);
+    setEditProduct(null);
+    setNewSize('M');
+    setNewSizeColor('');
+    setNewSizeQty('0');
+    setShowModal(true);
+  };
+
   const openEdit = (p: Product) => {
     setEditProduct(p);
     setForm({
       name: p.name, description: p.description, price: String(p.price), cost: String(p.cost || ''),
-      category: p.category || '', colors: p.colors || [],
+      category: p.category || '', colors: (p.colors || []).map(h => h.toLowerCase()),
       images: p.images?.map(i => i.url) || (p.primary_image ? [p.primary_image] : []),
       videos: p.videos?.map(v => v.url) || [],
-      sizes: p.sizes?.map(s => ({ size: s.size, quantity: s.quantity })) || [{ size: 'M', quantity: 0 }],
+      sizeColors: p.size_colors?.map(sc => ({ size: sc.size, color: sc.color.toLowerCase(), quantity: sc.quantity })) || [],
       active: p.active !== false,
     });
+    setNewSize('M');
+    setNewSizeColor('');
+    setNewSizeQty('0');
     setShowModal(true);
   };
 
@@ -132,17 +147,34 @@ export default function AdminProductsPage() {
     finally { setUploadingVid(false); e.target.value = ''; }
   };
 
-  const addSize = () => setForm(f => ({ ...f, sizes: [...f.sizes, { size: 'P', quantity: 0 }] }));
-  const removeSize = (i: number) => setForm(f => ({ ...f, sizes: f.sizes.filter((_, idx) => idx !== i) }));
-  const updateSize = (i: number, key: 'size' | 'quantity', val: string | number) =>
-    setForm(f => ({ ...f, sizes: f.sizes.map((s, idx) => idx === i ? { ...s, [key]: val } : s) }));
+  const addSizeColorRow = () => {
+    if (!newSize) return;
+    // Check if combo already exists
+    const exists = form.sizeColors.find(sc => sc.size === newSize && sc.color === newSizeColor);
+    if (exists) { alert('Essa combinação tamanho+cor já existe'); return; }
+    setForm(f => ({
+      ...f,
+      sizeColors: [...f.sizeColors, { size: newSize, color: newSizeColor, quantity: parseInt(newSizeQty) || 0 }]
+    }));
+  };
+
+  const removeSizeColorRow = (idx: number) => {
+    setForm(f => ({ ...f, sizeColors: f.sizeColors.filter((_, i) => i !== idx) }));
+  };
+
+  const updateSizeColorRow = (idx: number, key: 'size' | 'color' | 'quantity', val: string | number) => {
+    setForm(f => ({
+      ...f,
+      sizeColors: f.sizeColors.map((sc, i) => i === idx ? { ...sc, [key]: val } : sc)
+    }));
+  };
 
   const handleSave = async () => {
     if (!form.name || !form.description || !form.price || !form.cost) {
       alert('Preencha todos os campos obrigatórios'); return;
     }
     if (form.images.length === 0) { alert('Adicione pelo menos uma foto'); return; }
-    if (form.sizes.length === 0) { alert('Adicione pelo menos um tamanho'); return; }
+    if (form.sizeColors.length === 0) { alert('Adicione pelo menos uma combinação de tamanho e estoque'); return; }
     setSaving(true);
     try {
       const payload = {
@@ -164,6 +196,16 @@ export default function AdminProductsPage() {
   const handleDelete = async (id: number) => {
     try { await deleteProduct(id); setDeleteId(null); load(); }
     catch { alert('Erro ao excluir produto'); }
+  };
+
+  // Helper: total stock per size (for product listing display)
+  const sizeTotals = (p: Product) => {
+    if (!p.size_colors) return [];
+    const map: Record<string, number> = {};
+    for (const sc of p.size_colors) {
+      map[sc.size] = (map[sc.size] || 0) + sc.quantity;
+    }
+    return Object.entries(map).map(([size, qty]) => ({ size, qty }));
   };
 
   return (
@@ -193,7 +235,7 @@ export default function AdminProductsPage() {
         </select>
         <select value={filterSize} onChange={e => { setFilterSize(e.target.value); setPage(1); }} className="input">
           <option value="">Todos tamanhos</option>
-          {ALL_SIZES.map(s => <option key={s}>{s}</option>)}
+          {ALL_SIZES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         <input type="number" value={filterMin} onChange={e => { setFilterMin(e.target.value); setPage(1); }} placeholder="Preço min." className="input" />
         <input type="number" value={filterMax} onChange={e => { setFilterMax(e.target.value); setPage(1); }} placeholder="Preço máx." className="input" />
@@ -215,59 +257,68 @@ export default function AdminProductsPage() {
                   <th className="text-left px-4 py-3 text-xs uppercase tracking-wide text-primary-500 font-semibold">Produto</th>
                   <th className="text-left px-4 py-3 text-xs uppercase tracking-wide text-primary-500 font-semibold hidden md:table-cell">Categoria</th>
                   <th className="text-left px-4 py-3 text-xs uppercase tracking-wide text-primary-500 font-semibold">Preço</th>
-                  <th className="text-left px-4 py-3 text-xs uppercase tracking-wide text-primary-500 font-semibold hidden lg:table-cell">Tamanhos</th>
+                  <th className="text-left px-4 py-3 text-xs uppercase tracking-wide text-primary-500 font-semibold hidden lg:table-cell">Estoque</th>
                   <th className="text-left px-4 py-3 text-xs uppercase tracking-wide text-primary-500 font-semibold">Status</th>
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody>
-                {products.map(p => (
-                  <tr key={p.id} className="border-b border-cream-100 hover:bg-cream-50 transition-colors">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={p.primary_image}
-                          alt={p.name}
-                          className="w-12 h-14 object-cover rounded-lg bg-cream-100 flex-shrink-0"
-                          onError={e => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=100&q=60'; }}
-                        />
-                        <div>
-                          <p className="font-medium text-sm text-primary-900">{p.name}</p>
-                          <p className="text-xs text-primary-500 mt-0.5 line-clamp-1">{p.description}</p>
+                {products.map(p => {
+                  const totals = sizeTotals(p);
+                  const totalQty = totals.reduce((s, t) => s + t.qty, 0);
+                  return (
+                    <tr key={p.id} className="border-b border-cream-100 hover:bg-cream-50 transition-colors">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={p.primary_image}
+                            alt={p.name}
+                            className="w-12 h-14 object-cover rounded-lg bg-cream-100 flex-shrink-0"
+                            onError={e => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=100&q=60'; }}
+                          />
+                          <div>
+                            <p className="font-medium text-sm text-primary-900">{p.name}</p>
+                            <div className="flex gap-1 mt-1">
+                              {p.colors?.slice(0, 5).map((c, i) => (
+                                <span key={i} className="w-3.5 h-3.5 rounded-full border border-cream-300" style={{ backgroundColor: c }} />
+                              ))}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-primary-700 hidden md:table-cell">{p.category || '—'}</td>
-                    <td className="px-4 py-3">
-                      <p className="text-sm font-semibold text-primary-900">{fmt(p.price)}</p>
-                    </td>
-                    <td className="px-4 py-3 hidden lg:table-cell">
-                      <div className="flex flex-wrap gap-1">
-                        {p.sizes?.slice(0, 4).map(s => (
-                          <span key={s.size} className={`text-xs px-1.5 py-0.5 rounded font-medium ${s.quantity > 0 ? 'bg-cream-200 text-primary-700' : 'bg-red-100 text-red-500 line-through'}`}>
-                            {s.size}
-                          </span>
-                        ))}
-                        {(p.sizes?.length || 0) > 4 && <span className="text-xs text-primary-400">+{(p.sizes?.length || 0) - 4}</span>}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`text-xs px-2 py-1 rounded-full font-medium ${p.active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
-                        {p.active ? 'Ativo' : 'Inativo'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1 justify-end">
-                        <button onClick={() => openEdit(p)} className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors">
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                        </button>
-                        <button onClick={() => setDeleteId(p.id)} className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors">
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2,0,0,1-2,2H7a2,2,0,0,1-2-2V6m3,0V4a1,1,0,0,1,1-1h4a1,1,0,0,1,1,1v2"/></svg>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-primary-700 hidden md:table-cell">{p.category || '—'}</td>
+                      <td className="px-4 py-3">
+                        <p className="text-sm font-semibold text-primary-900">{fmt(p.price)}</p>
+                      </td>
+                      <td className="px-4 py-3 hidden lg:table-cell">
+                        <div className="flex flex-wrap gap-1">
+                          {totals.slice(0, 4).map(t => (
+                            <span key={t.size} className={`text-xs px-1.5 py-0.5 rounded font-medium ${t.qty > 0 ? 'bg-cream-200 text-primary-700' : 'bg-red-100 text-red-500'}`}>
+                              {t.size}: {t.qty}
+                            </span>
+                          ))}
+                          {totals.length > 4 && <span className="text-xs text-primary-400">+{totals.length - 4}</span>}
+                        </div>
+                        <p className="text-xs text-primary-400 mt-0.5">Total: {totalQty} un.</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`text-xs px-2 py-1 rounded-full font-medium ${p.active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
+                          {p.active ? 'Ativo' : 'Inativo'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1 justify-end">
+                          <button onClick={() => openEdit(p)} className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                          </button>
+                          <button onClick={() => setDeleteId(p.id)} className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2,0,0,1-2,2H7a2,2,0,0,1-2-2V6m3,0V4a1,1,0,0,1,1-1h4a1,1,0,0,1,1,1v2"/></svg>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -346,20 +397,20 @@ export default function AdminProductsPage() {
 
               {/* Colors */}
               <div>
-                <label className="label">Cores</label>
-                <div className="flex flex-wrap gap-2 mb-3">
+                <label className="label">Cores do produto</label>
+                <div className="flex flex-wrap gap-3 mb-3">
                   {palette.map(c => (
-                    <div key={c.hex} className="relative group/color">
+                    <div key={c.hex} className="relative group/color flex flex-col items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setForm(f => ({
                           ...f,
                           colors: f.colors.includes(c.hex) ? f.colors.filter(x => x !== c.hex) : [...f.colors, c.hex]
                         }))}
-                        title={c.name}
                         className={`w-8 h-8 rounded-full border-2 transition-all ${form.colors.includes(c.hex) ? 'border-primary-900 ring-2 ring-offset-1 ring-primary-700 scale-110' : 'border-white shadow hover:scale-110'}`}
                         style={{ backgroundColor: c.hex }}
                       />
+                      <span className={`text-xs text-center leading-tight max-w-[4rem] ${form.colors.includes(c.hex) ? 'font-semibold text-primary-900' : 'text-primary-500'}`}>{c.name}</span>
                       <button
                         type="button"
                         onClick={() => removeFromPalette(c.id)}
@@ -414,7 +465,7 @@ export default function AdminProductsPage() {
                   </button>
                 </div>
                 <input ref={imgRef} type="file" accept="image/*" multiple className="hidden" onChange={handleImgUpload} />
-                <p className="text-xs text-primary-500">A primeira foto será a imagem principal. Arraste para reordenar.</p>
+                <p className="text-xs text-primary-500">A primeira foto será a imagem principal.</p>
               </div>
 
               {/* Videos */}
@@ -431,49 +482,108 @@ export default function AdminProductsPage() {
                     </div>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => vidRef.current?.click()}
-                  disabled={uploadingVid}
-                  className="btn-outline text-sm py-2"
-                >
+                <button type="button" onClick={() => vidRef.current?.click()} disabled={uploadingVid} className="btn-outline text-sm py-2">
                   {uploadingVid ? 'Enviando...' : '+ Adicionar vídeo'}
                 </button>
                 <input ref={vidRef} type="file" accept="video/*" className="hidden" onChange={handleVidUpload} />
               </div>
 
-              {/* Sizes */}
+              {/* Stock per size+color */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="label mb-0">Tamanhos e Estoque <span className="text-red-500">*</span></label>
-                  <button type="button" onClick={addSize} className="text-xs text-primary-600 hover:text-primary-900 flex items-center gap-1">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    Adicionar tamanho
-                  </button>
+                  <label className="label mb-0">Estoque por Tamanho e Cor <span className="text-red-500">*</span></label>
                 </div>
-                <div className="space-y-2">
-                  {form.sizes.map((s, i) => (
-                    <div key={i} className="flex items-center gap-3">
-                      <select
-                        value={s.size}
-                        onChange={e => updateSize(i, 'size', e.target.value)}
-                        className="input w-28 flex-shrink-0"
-                      >
-                        {ALL_SIZES.map(sz => <option key={sz}>{sz}</option>)}
+
+                {/* Existing rows */}
+                {form.sizeColors.length > 0 && (
+                  <div className="mb-3 rounded-xl border border-cream-200 overflow-hidden">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-cream-50 border-b border-cream-200">
+                          <th className="text-left px-3 py-2 text-xs font-semibold text-primary-500">Tamanho</th>
+                          <th className="text-left px-3 py-2 text-xs font-semibold text-primary-500">Cor</th>
+                          <th className="text-left px-3 py-2 text-xs font-semibold text-primary-500">Qtd</th>
+                          <th className="px-3 py-2 w-8" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.sizeColors.map((sc, i) => (
+                          <tr key={i} className="border-b border-cream-100 last:border-0">
+                            <td className="px-3 py-2">
+                              <select
+                                value={sc.size}
+                                onChange={e => updateSizeColorRow(i, 'size', e.target.value)}
+                                className="input py-1 text-xs w-24"
+                              >
+                                {ALL_SIZES.map(s => <option key={s}>{s}</option>)}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="flex items-center gap-2">
+                                {sc.color && (
+                                  <span className="w-5 h-5 rounded-full border border-cream-300 flex-shrink-0" style={{ backgroundColor: sc.color }} />
+                                )}
+                                <select
+                                  value={sc.color}
+                                  onChange={e => updateSizeColorRow(i, 'color', e.target.value)}
+                                  className="input py-1 text-xs flex-1"
+                                >
+                                  <option value="">Sem cor</option>
+                                  {palette.map(c => <option key={c.hex} value={c.hex}>{c.name}</option>)}
+                                </select>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="number"
+                                min="0"
+                                value={sc.quantity}
+                                onChange={e => updateSizeColorRow(i, 'quantity', parseInt(e.target.value) || 0)}
+                                className="input py-1 text-xs w-20"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <button type="button" onClick={() => removeSizeColorRow(i)} className="text-red-400 hover:text-red-600">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2,0,0,1-2,2H7a2,2,0,0,1-2-2V6"/></svg>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Add new combination */}
+                <div className="bg-cream-50 rounded-xl p-3 space-y-2">
+                  <p className="text-xs font-medium text-primary-600">Adicionar combinação</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <select value={newSize} onChange={e => setNewSize(e.target.value)} className="input py-1.5 text-sm w-28 flex-shrink-0">
+                      {ALL_SIZES.map(s => <option key={s}>{s}</option>)}
+                    </select>
+                    <div className="flex items-center gap-1.5 flex-1 min-w-[140px]">
+                      {newSizeColor && (
+                        <span className="w-5 h-5 rounded-full border border-cream-300 flex-shrink-0" style={{ backgroundColor: newSizeColor }} />
+                      )}
+                      <select value={newSizeColor} onChange={e => setNewSizeColor(e.target.value)} className="input py-1.5 text-sm flex-1">
+                        <option value="">Sem cor</option>
+                        {palette.map(c => <option key={c.hex} value={c.hex}>{c.name}</option>)}
                       </select>
-                      <input
-                        type="number"
-                        min="0"
-                        value={s.quantity}
-                        onChange={e => updateSize(i, 'quantity', parseInt(e.target.value) || 0)}
-                        className="input flex-1"
-                        placeholder="Quantidade"
-                      />
-                      <button type="button" onClick={() => removeSize(i)} className="text-red-400 hover:text-red-600 p-1 flex-shrink-0">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2,0,0,1-2,2H7a2,2,0,0,1-2-2V6m3,0V4a1,1,0,0,1,1-1h4a1,1,0,0,1,1,1v2"/></svg>
-                      </button>
                     </div>
-                  ))}
+                    <input
+                      type="number"
+                      min="0"
+                      value={newSizeQty}
+                      onChange={e => setNewSizeQty(e.target.value)}
+                      className="input py-1.5 text-sm w-20 flex-shrink-0"
+                      placeholder="Qtd"
+                    />
+                    <button
+                      type="button"
+                      onClick={addSizeColorRow}
+                      className="px-3 py-1.5 bg-primary-900 text-cream-50 rounded text-sm hover:bg-primary-700 flex-shrink-0"
+                    >+ Add</button>
+                  </div>
                 </div>
               </div>
 
