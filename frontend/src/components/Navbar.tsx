@@ -37,20 +37,18 @@ export default function Navbar() {
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-8">
-            {[
-              { to: '/', label: 'Home' },
-              { to: '/?category=', label: 'Shop' },
-              { to: '/#about', label: 'About' },
-              { to: '/#contact', label: 'Contact' },
-            ].map(({ to, label }) => (
-              <Link
-                key={label}
-                to={to}
-                className="text-cream-200 hover:text-cream-50 text-sm font-sans font-medium tracking-wide transition-colors"
-              >
-                {label}
-              </Link>
-            ))}
+            <Link
+              to="/"
+              className="text-cream-200 hover:text-cream-50 text-sm font-sans font-medium tracking-wide transition-colors"
+            >
+              Home
+            </Link>
+            <button
+              onClick={() => document.getElementById('footer')?.scrollIntoView({ behavior: 'smooth' })}
+              className="text-cream-200 hover:text-cream-50 text-sm font-sans font-medium tracking-wide transition-colors"
+            >
+              Contact
+            </button>
           </nav>
 
           {/* Right actions */}
@@ -111,16 +109,22 @@ export default function Navbar() {
         {/* Mobile menu */}
         {menuOpen && (
           <div className="md:hidden border-t border-primary-700 py-4 space-y-1">
-            {['Home', 'Shop', 'About', 'Contact'].map(label => (
-              <Link
-                key={label}
-                to={label === 'Home' ? '/' : `/?section=${label.toLowerCase()}`}
-                onClick={() => setMenuOpen(false)}
-                className="block px-2 py-2.5 text-cream-200 hover:text-cream-50 text-sm font-medium"
-              >
-                {label}
-              </Link>
-            ))}
+            <Link
+              to="/"
+              onClick={() => setMenuOpen(false)}
+              className="block px-2 py-2.5 text-cream-200 hover:text-cream-50 text-sm font-medium"
+            >
+              Home
+            </Link>
+            <button
+              onClick={() => {
+                setMenuOpen(false);
+                document.getElementById('footer')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="block w-full text-left px-2 py-2.5 text-cream-200 hover:text-cream-50 text-sm font-medium"
+            >
+              Contact
+            </button>
           </div>
         )}
       </div>

@@ -4,8 +4,8 @@ import { getProduct, getColors } from '../api';
 import { Product, ProductSizeColor } from '../types';
 import { useCart } from '../context/CartContext';
 
-function fmt(n: number) {
-  return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function fmt(n: number | string) {
+  return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 export default function ProductPage() {
@@ -351,7 +351,7 @@ export default function ProductPage() {
             <div className="mt-6 space-y-3">
               {[
                 { icon: '🚚', text: 'Frete calculado no checkout' },
-                { icon: '↩️', text: 'Troca em até 30 dias' },
+                { icon: '↩️', text: 'Troca em até 7 dias' },
                 { icon: '🔒', text: 'Compra 100% segura' },
               ].map(({ icon, text }) => (
                 <div key={text} className="flex items-center gap-3 text-sm text-primary-600">

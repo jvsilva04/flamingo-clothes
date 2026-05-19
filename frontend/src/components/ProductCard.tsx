@@ -7,8 +7,8 @@ interface Props {
   palette?: { hex: string; name: string }[];
 }
 
-function fmt(n: number) {
-  return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function fmt(n: number | string) {
+  return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 export default function ProductCard({ product, palette = [] }: Props) {

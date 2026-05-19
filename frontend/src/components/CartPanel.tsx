@@ -4,8 +4,8 @@ import { CartItem } from '../types';
 
 const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '5547992880120';
 
-function fmt(n: number) {
-  return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function fmt(n: number | string) {
+  return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 function getStock(item: CartItem): number {
