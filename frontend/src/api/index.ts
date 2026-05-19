@@ -88,6 +88,9 @@ export const updateOrder = (id: number, data: any) =>
 export const deleteOrder = (id: number) =>
   api.delete(`/orders/${id}`).then(r => r.data);
 
+export const getMonthlyRevenue = () =>
+  api.get('/orders/revenue/monthly').then(r => r.data as { year: number; month: number; total: number }[]);
+
 // Auth
 export const login = (username: string, password: string) =>
   api.post('/auth/login', { username, password }).then(r => r.data);

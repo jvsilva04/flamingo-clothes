@@ -1,13 +1,128 @@
 import React, { useState, useEffect } from 'react';
-import { getCustomers, createCustomer, updateCustomer, deleteCustomer, getCustomerOrders } from '../../api';
+import { getCustomers, createCustomer, updateCustomer, deleteCustomer, getCustomerOrders, getPalette } from '../../api';
 import { Customer, Order } from '../../types';
+import { maskPhone } from '../../utils/masks';
 
-function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-function fmtDate(d: string) { return new Date(d).toLocaleDateString('pt-BR'); }
+function fmt(n: number | string) { return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function fmtDate(d: string) {
+  if (!d) return '—';
+  const date = new Date(d.includes('T') ? d : d + 'T00:00:00');
+  return isNaN(date.getTime()) ? '—' : date.toLocaleDateString('pt-BR');
+}
 
 const paymentLabels: Record<string, string> = { cash: 'Dinheiro', debit: 'Débito', credit: 'Crédito', pix: 'PIX' };
 const statusLabels: Record<string, string> = { paid: 'Pago', partial: 'Parcial', unpaid: 'Não pago' };
 const statusColors: Record<string, string> = { paid: 'bg-green-100 text-green-700', partial: 'bg-yellow-100 text-yellow-700', unpaid: 'bg-red-100 text-red-600' };
+
+function printCustomerHistory(customer: Customer, orders: Order[], palette: { hex: string; name: string }[]) {
+  const statusColorMap: Record<string, string> = { paid: '#16a34a', partial: '#d97706', unpaid: '#dc2626' };
+
+  const ordersHtml = orders.map(o => {
+    const itemsHtml = (o.items || []).map((item, i) => `
+      <tr style="border-bottom:1px solid #e5e7eb;">
+        <td style="padding:7px 6px;">${i + 1}</td>
+        <td style="padding:7px 6px;">${item.product_name || '—'}</td>
+        <td style="padding:7px 6px;text-align:center;">${item.size || '—'}</td>
+        <td style="padding:7px 6px;text-align:center;">${item.color
+          ? `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:11px;height:11px;border-radius:50%;background:${item.color};border:1px solid #ccc;flex-shrink:0;display:inline-block;"></span>${palette.find(c => c.hex === item.color)?.name || item.color}</span>`
+          : '—'}</td>
+        <td style="padding:7px 6px;text-align:center;">${item.quantity}</td>
+        <td style="padding:7px 6px;text-align:right;">${fmt(item.sold_price)}</td>
+        <td style="padding:7px 6px;text-align:right;font-weight:600;">${fmt(item.sold_price * item.quantity)}</td>
+      </tr>
+    `).join('');
+
+    const hasInterest = o.payment_method === 'credit' && o.installments && o.installments > 1 && o.interest_rate && o.interest_rate > 0;
+
+    return `
+      <div style="page-break-inside:avoid;border:1px solid #e5e7eb;border-radius:8px;padding:20px;margin-bottom:28px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;">
+          <div>
+            <div style="font-size:16px;font-weight:700;color:#374151;">Pedido #${o.id}</div>
+            <div style="font-size:12px;color:#6b7280;margin-top:2px;">${fmtDate(o.order_date)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;color:white;background:${statusColorMap[o.payment_status] || '#6b7280'};">${statusLabels[o.payment_status] || o.payment_status}</div>
+            <div style="font-size:13px;color:#6b7280;margin-top:4px;">${paymentLabels[o.payment_method] || o.payment_method}${o.installments && o.installments > 1 ? ` — ${o.installments}×` : ''}</div>
+          </div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr style="border-bottom:2px solid #e5e7eb;">
+              <th style="text-align:left;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">#</th>
+              <th style="text-align:left;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">Produto</th>
+              <th style="text-align:center;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">Tam.</th>
+              <th style="text-align:center;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">Cor</th>
+              <th style="text-align:center;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">Qtd</th>
+              <th style="text-align:right;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">Preço unit.</th>
+              <th style="text-align:right;padding:6px;font-size:10px;text-transform:uppercase;color:#6b7280;">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody>${itemsHtml}</tbody>
+        </table>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px;padding-top:10px;border-top:1px solid #e5e7eb;">
+          <div style="min-width:200px;">
+            ${hasInterest ? `
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#6b7280;margin-bottom:4px;">
+              <span>Subtotal</span><span>${fmt((o.items || []).reduce((s, i) => s + i.sold_price * i.quantity, 0))}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#d97706;margin-bottom:6px;">
+              <span>Juros (${o.interest_rate}%)</span><span>+ ${fmt(o.total_value - (o.items || []).reduce((s, i) => s + i.sold_price * i.quantity, 0))}</span>
+            </div>` : ''}
+            <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700;color:#111827;">
+              <span>Total</span><span>${fmt(o.total_value)}</span>
+            </div>
+            ${o.installments && o.installments > 1 ? `<div style="text-align:right;font-size:11px;color:#6b7280;margin-top:3px;">${o.installments}× de ${fmt(o.total_value / o.installments)}</div>` : ''}
+          </div>
+        </div>
+        ${o.notes ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid #e5e7eb;font-size:12px;color:#4b5563;"><strong>Obs:</strong> ${o.notes}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  const grandTotal = orders.reduce((s, o) => s + Number(o.total_value), 0);
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Histórico — ${customer.name}</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:Arial,sans-serif; font-size:13px; color:#1a1a1a; padding:32px; max-width:760px; margin:0 auto; }
+    @media print { body { padding:16px; } }
+  </style>
+</head>
+<body>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px;">
+    <div>
+      <h1 style="font-size:22px;font-weight:700;color:#be185d;">🦩 Flamingo Clothes</h1>
+      <p style="color:#6b7280;font-size:12px;margin-top:4px;">Histórico de Compras</p>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:16px;font-weight:700;">${customer.name}</div>
+      ${customer.phone ? `<div style="font-size:12px;color:#6b7280;margin-top:2px;">${customer.phone}</div>` : ''}
+      ${customer.email ? `<div style="font-size:12px;color:#6b7280;">${customer.email}</div>` : ''}
+    </div>
+  </div>
+
+  <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;">
+    <span style="font-size:13px;color:#374151;">${orders.length} pedido${orders.length !== 1 ? 's' : ''} no histórico</span>
+    <span style="font-size:15px;font-weight:700;color:#111827;">Total geral: ${fmt(grandTotal)}</span>
+  </div>
+
+  ${ordersHtml}
+
+  <div style="text-align:center;color:#9ca3af;font-size:11px;margin-top:8px;">
+    Flamingo Clothes — gerado em ${new Date().toLocaleString('pt-BR')}
+  </div>
+  <script>window.onload = () => { window.print(); }</script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  if (win) { win.document.write(html); win.document.close(); }
+}
 
 interface FormData { name: string; email: string; phone: string; }
 const empty: FormData = { name: '', email: '', phone: '' };
@@ -31,6 +146,7 @@ export default function AdminCustomersPage() {
   const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [palette, setPalette] = useState<{ hex: string; name: string }[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -47,6 +163,7 @@ export default function AdminCustomersPage() {
   };
 
   useEffect(() => { load(); }, [page, search, filterEmail, filterPhone]);
+  useEffect(() => { getPalette().then(setPalette).catch(() => {}); }, []);
 
   const openHistory = async (c: Customer) => {
     setHistoryCustomer(c);
@@ -176,7 +293,7 @@ export default function AdminCustomersPage() {
               </div>
               <div>
                 <label className="label">Telefone</label>
-                <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className="input" placeholder="(47) 99999-9999" />
+                <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: maskPhone(e.target.value) }))} className="input" placeholder="(47) 99999-9999" />
               </div>
             </div>
             <div className="flex justify-end gap-3 p-6 border-t border-cream-200">
@@ -198,9 +315,21 @@ export default function AdminCustomersPage() {
                 <h2 className="font-serif text-xl text-primary-900">Pedidos de {historyCustomer.name}</h2>
                 <p className="text-sm text-primary-500 mt-0.5">{orders.length} pedido{orders.length !== 1 ? 's' : ''} no total</p>
               </div>
-              <button onClick={() => setHistoryCustomer(null)} className="text-primary-400 hover:text-primary-700">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-              </button>
+              <div className="flex items-center gap-2">
+                {orders.length > 0 && (
+                  <button
+                    onClick={() => printCustomerHistory(historyCustomer, orders, palette)}
+                    title="Imprimir histórico"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-primary-700 border border-cream-400 hover:border-primary-900 hover:text-primary-900 rounded-lg transition-colors"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6,9 6,2 18,2 18,9"/><path d="M6,18H4a2,2,0,0,1-2-2V11a2,2,0,0,1,2-2H20a2,2,0,0,1,2,2v5a2,2,0,0,1-2,2H18"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    Imprimir
+                  </button>
+                )}
+                <button onClick={() => setHistoryCustomer(null)} className="text-primary-400 hover:text-primary-700">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
             </div>
             <div className="overflow-y-auto p-6 space-y-4 flex-1">
               {loadingOrders ? (

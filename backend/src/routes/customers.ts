@@ -95,7 +95,7 @@ customersRouter.get('/:id/orders', requireAuth, async (req: Request, res: Respon
       `SELECT o.*, 
         (SELECT json_agg(json_build_object(
           'id', oi.id, 'product_id', oi.product_id, 'quantity', oi.quantity,
-          'size', oi.size, 'sold_price', oi.sold_price,
+          'size', oi.size, 'color', oi.color, 'sold_price', oi.sold_price,
           'product_name', p.name
         )) FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = o.id) as items
        FROM orders o WHERE o.customer_id = $1 ORDER BY o.order_date DESC`,

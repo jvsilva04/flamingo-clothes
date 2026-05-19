@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Product } from '../types';
-import { useCart } from '../context/CartContext';
 
 interface Props {
   product: Product;
@@ -14,9 +13,6 @@ function fmt(n: number) {
 
 export default function ProductCard({ product, palette = [] }: Props) {
   const navigate = useNavigate();
-  const { addItem } = useCart();
-  const colorNameMap: Record<string, string> = {};
-  for (const c of palette) colorNameMap[c.hex] = c.name;
 
   const image = product.primary_image || product.images?.[0]?.url || '';
 
@@ -26,26 +22,12 @@ export default function ProductCard({ product, palette = [] }: Props) {
     sizeMap[sc.size] = (sizeMap[sc.size] || 0) + sc.quantity;
   }
   const availSizes = Object.entries(sizeMap).filter(([, qty]) => qty > 0).map(([size]) => size);
-
-  // Unique colors with stock
-  const colorSet = new Set<string>();
-  for (const sc of product.size_colors || []) {
-    if (sc.color && sc.quantity > 0) colorSet.add(sc.color);
-  }
-  const availColors = Array.from(colorSet);
+  const totalStock = Object.values(sizeMap).reduce((s, q) => s + q, 0);
+  const soldOut = (product.size_colors && product.size_colors.length > 0) ? totalStock === 0 : false;
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
-    // If multiple colors or sizes need selection, go to product page
-    if (availColors.length > 1 || !availSizes.length) {
-      navigate(`/produto/${product.id}`);
-      return;
-    }
-    const color = availColors.length === 1 ? availColors[0] : undefined;
-    const colorName = color ? (colorNameMap[color] || color) : undefined;
-    const defaultSize = availSizes[0];
-    if (!defaultSize) { navigate(`/produto/${product.id}`); return; }
-    addItem(product, defaultSize, 1, color, colorName);
+    navigate(`/produto/${product.id}`);
   };
 
   return (
@@ -93,17 +75,26 @@ export default function ProductCard({ product, palette = [] }: Props) {
         )}
         <h3 className="font-serif text-base text-primary-900 leading-snug mb-1 line-clamp-2">{product.name}</h3>
         <p className="font-bold text-primary-800 text-lg">{fmt(product.price)}</p>
-        <button
-          onClick={handleAddToCart}
-          className="mt-3 w-full bg-primary-900 hover:bg-primary-700 text-cream-50 text-sm py-2.5 rounded-lg font-medium transition-colors flex items-center justify-center gap-2"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/>
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <path d="M16 10a4 4 0 01-8 0"/>
-          </svg>
-          Adicionar ao carrinho
-        </button>
+        {soldOut ? (
+          <div className="mt-3 w-full bg-cream-200 text-primary-400 text-sm py-2.5 rounded-lg font-medium flex items-center justify-center gap-2 cursor-not-allowed select-none">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
+            </svg>
+            Esgotado
+          </div>
+        ) : (
+          <button
+            onClick={handleAddToCart}
+            className="mt-3 w-full bg-primary-900 hover:bg-primary-700 text-cream-50 text-sm py-2.5 rounded-lg font-medium transition-colors flex items-center justify-center gap-2"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/>
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <path d="M16 10a4 4 0 01-8 0"/>
+            </svg>
+            Adicionar ao carrinho
+          </button>
+        )}
       </div>
     </div>
   );

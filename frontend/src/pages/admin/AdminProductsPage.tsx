@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getProducts, createProduct, updateProduct, deleteProduct, uploadImages, uploadVideo, getPalette, addColor, removeColor } from '../../api';
+import { getProducts, getProduct, createProduct, updateProduct, deleteProduct, uploadImages, uploadVideo, getPalette, addColor, removeColor } from '../../api';
 import { Product, ProductSizeColor } from '../../types';
 
 const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
@@ -9,7 +9,7 @@ function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', 
 
 interface FormData {
   name: string; description: string; price: string; cost: string;
-  category: string; colors: string[];
+  category: string;
   images: string[]; videos: string[];
   sizeColors: ProductSizeColor[];
   active: boolean;
@@ -17,7 +17,7 @@ interface FormData {
 
 const empty: FormData = {
   name: '', description: '', price: '', cost: '',
-  category: '', colors: [], images: [], videos: [],
+  category: '', images: [], videos: [],
   sizeColors: [],
   active: true,
 };
@@ -47,7 +47,7 @@ export default function AdminProductsPage() {
   const imgRef = useRef<HTMLInputElement>(null);
   const vidRef = useRef<HTMLInputElement>(null);
 
-  // Color palette
+  // Color palette (global)
   const [palette, setPalette] = useState<{ id: number; hex: string; name: string }[]>([]);
   const [newColor, setNewColor] = useState('#000000');
   const [newColorName, setNewColorName] = useState('');
@@ -59,22 +59,36 @@ export default function AdminProductsPage() {
 
   // Delete confirm
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
 
   useEffect(() => {
     getPalette().then(setPalette).catch(() => {});
   }, []);
 
+  // Helper: resolve color name from palette
+  const colorName = (hex: string) => {
+    if (!hex) return 'Sem cor';
+    return palette.find(c => c.hex === hex)?.name || hex;
+  };
+
   const addColorToPalette = async () => {
     const hex = newColor.toLowerCase();
-    const name = newColorName.trim() || hex;
+    const name = newColorName.trim();
+    if (!name) { alert('Digite um nome para a cor antes de salvar'); return; }
     try {
       const saved = await addColor(hex, name);
-      setPalette(prev => prev.some(c => c.id === saved.id) ? prev.map(c => c.id === saved.id ? saved : c) : [...prev, saved]);
+      setPalette(prev =>
+        prev.some(c => c.id === saved.id)
+          ? prev.map(c => c.id === saved.id ? saved : c)
+          : [...prev, saved]
+      );
       setNewColorName('');
+      setNewColor('#000000');
     } catch { alert('Erro ao salvar cor'); }
   };
 
-  const removeFromPalette = async (id: number) => {
+  const removeFromPalette = async (id: number, name: string) => {
+    if (!window.confirm(`Remover a cor "${name}" da paleta global?\n\nProdutos que usam essa cor continuarão com ela, mas o nome não será exibido.`)) return;
     try {
       await removeColor(id);
       setPalette(prev => prev.filter(c => c.id !== id));
@@ -111,20 +125,41 @@ export default function AdminProductsPage() {
     setShowModal(true);
   };
 
-  const openEdit = (p: Product) => {
-    setEditProduct(p);
-    setForm({
-      name: p.name, description: p.description, price: String(p.price), cost: String(p.cost || ''),
-      category: p.category || '', colors: (p.colors || []).map(h => h.toLowerCase()),
-      images: p.images?.map(i => i.url) || (p.primary_image ? [p.primary_image] : []),
-      videos: p.videos?.map(v => v.url) || [],
-      sizeColors: p.size_colors?.map(sc => ({ size: sc.size, color: sc.color.toLowerCase(), quantity: sc.quantity })) || [],
-      active: p.active !== false,
-    });
-    setNewSize('M');
-    setNewSizeColor('');
-    setNewSizeQty('0');
-    setShowModal(true);
+  const openEdit = async (p: Product) => {
+    setLoadingEdit(true);
+    try {
+      const fresh = await getProduct(p.id);
+      setEditProduct(fresh);
+      setForm({
+        name: fresh.name,
+        description: fresh.description,
+        price: String(fresh.price),
+        cost: String(fresh.cost || ''),
+        category: fresh.category || '',
+        images: fresh.images?.map((i: any) => i.url) || (fresh.primary_image ? [fresh.primary_image] : []),
+        videos: fresh.videos?.map((v: any) => v.url) || [],
+        sizeColors: (fresh.size_colors || []).map((sc: any) => ({
+          size: sc.size,
+          color: (sc.color || '').toLowerCase(),
+          quantity: sc.quantity,
+        })),
+        active: fresh.active !== false,
+      });
+      setNewSize('M');
+      setNewSizeColor('');
+      setNewSizeQty('0');
+      setShowModal(true);
+    } catch {
+      alert('Erro ao carregar produto');
+    } finally {
+      setLoadingEdit(false);
+    }
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setForm(empty);
+    setEditProduct(null);
   };
 
   const handleImgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -149,12 +184,12 @@ export default function AdminProductsPage() {
 
   const addSizeColorRow = () => {
     if (!newSize) return;
-    // Check if combo already exists
-    const exists = form.sizeColors.find(sc => sc.size === newSize && sc.color === newSizeColor);
-    if (exists) { alert('Essa combinação tamanho+cor já existe'); return; }
+    const colorVal = newSizeColor.toLowerCase();
+    const exists = form.sizeColors.find(sc => sc.size === newSize && sc.color === colorVal);
+    if (exists) { alert('Essa combinação tamanho + cor já existe'); return; }
     setForm(f => ({
       ...f,
-      sizeColors: [...f.sizeColors, { size: newSize, color: newSizeColor, quantity: parseInt(newSizeQty) || 0 }]
+      sizeColors: [...f.sizeColors, { size: newSize, color: colorVal, quantity: parseInt(newSizeQty) || 0 }],
     }));
   };
 
@@ -163,10 +198,17 @@ export default function AdminProductsPage() {
   };
 
   const updateSizeColorRow = (idx: number, key: 'size' | 'color' | 'quantity', val: string | number) => {
-    setForm(f => ({
-      ...f,
-      sizeColors: f.sizeColors.map((sc, i) => i === idx ? { ...sc, [key]: val } : sc)
-    }));
+    setForm(f => {
+      const updated = f.sizeColors.map((sc, i) => i === idx ? { ...sc, [key]: val } : sc);
+      // Check for duplicates after the update (excluding current row)
+      const current = updated[idx];
+      const duplicate = updated.some((sc, i) => i !== idx && sc.size === current.size && sc.color === current.color);
+      if (duplicate) {
+        alert('Já existe uma linha com esse tamanho e cor');
+        return f; // revert
+      }
+      return { ...f, sizeColors: updated };
+    });
   };
 
   const handleSave = async () => {
@@ -175,16 +217,24 @@ export default function AdminProductsPage() {
     }
     if (form.images.length === 0) { alert('Adicione pelo menos uma foto'); return; }
     if (form.sizeColors.length === 0) { alert('Adicione pelo menos uma combinação de tamanho e estoque'); return; }
+
+    // Derive colors automatically from the size-color entries
+    const derivedColors = [...new Set(form.sizeColors.map(sc => sc.color).filter(c => c !== ''))];
+
     setSaving(true);
     try {
       const payload = {
         ...form,
+        colors: derivedColors,
         price: parseFloat(form.price),
         cost: parseFloat(form.cost),
       };
-      if (editProduct) { await updateProduct(editProduct.id, payload); }
-      else { await createProduct(payload); }
-      setShowModal(false);
+      if (editProduct) {
+        await updateProduct(editProduct.id, payload);
+      } else {
+        await createProduct(payload);
+      }
+      closeModal();
       load();
     } catch (e: any) {
       alert(e.response?.data?.error || 'Erro ao salvar produto');
@@ -198,7 +248,6 @@ export default function AdminProductsPage() {
     catch { alert('Erro ao excluir produto'); }
   };
 
-  // Helper: total stock per size (for product listing display)
   const sizeTotals = (p: Product) => {
     if (!p.size_colors) return [];
     const map: Record<string, number> = {};
@@ -221,6 +270,61 @@ export default function AdminProductsPage() {
           Novo produto
         </button>
       </div>
+
+      {/* Global Color Palette Management */}
+      <details className="bg-white rounded-xl shadow-card">
+        <summary className="px-5 py-4 text-sm font-semibold text-primary-700 cursor-pointer select-none flex items-center gap-2">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg>
+          Paleta de cores global
+          <span className="text-xs font-normal text-primary-400 ml-1">({palette.length} cor{palette.length !== 1 ? 'es' : ''})</span>
+        </summary>
+        <div className="px-5 pb-5 space-y-4 border-t border-cream-100 pt-4">
+          <p className="text-xs text-primary-500">As cores cadastradas aqui ficam disponíveis para associar aos produtos via tabela de estoque. Remover uma cor da paleta não remove ela dos produtos.</p>
+
+          {/* Add new color */}
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              value={newColor}
+              onChange={e => setNewColor(e.target.value)}
+              className="w-9 h-9 rounded cursor-pointer border border-cream-300 p-0.5 flex-shrink-0"
+            />
+            <input
+              value={newColorName}
+              onChange={e => setNewColorName(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && addColorToPalette()}
+              placeholder="Nome da cor (ex: Rosa)"
+              className="input flex-1 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={addColorToPalette}
+              className="text-sm px-4 py-2 bg-primary-900 text-cream-50 rounded hover:bg-primary-700 whitespace-nowrap flex-shrink-0"
+            >+ Adicionar</button>
+          </div>
+
+          {/* Existing colors */}
+          {palette.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {palette.map(c => (
+                <div key={c.id} className="flex items-center gap-1.5 bg-cream-50 border border-cream-300 rounded-full px-3 py-1.5">
+                  <span className="w-4 h-4 rounded-full flex-shrink-0 border border-cream-300" style={{ backgroundColor: c.hex }} />
+                  <span className="text-sm text-primary-800 font-medium">{c.name}</span>
+                  <span className="text-xs text-primary-400">{c.hex}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeFromPalette(c.id, c.name)}
+                    className="ml-1 text-red-400 hover:text-red-600 text-base leading-none"
+                    title={`Remover "${c.name}" da paleta`}
+                  >×</button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-primary-400 italic">Nenhuma cor cadastrada ainda.</p>
+          )}
+        </div>
+      </details>
 
       {/* Filters */}
       <div className="bg-white rounded-xl p-4 shadow-card grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -278,9 +382,14 @@ export default function AdminProductsPage() {
                           />
                           <div>
                             <p className="font-medium text-sm text-primary-900">{p.name}</p>
-                            <div className="flex gap-1 mt-1">
+                            <div className="flex gap-1 mt-1 flex-wrap">
                               {p.colors?.slice(0, 5).map((c, i) => (
-                                <span key={i} className="w-3.5 h-3.5 rounded-full border border-cream-300" style={{ backgroundColor: c }} />
+                                <span
+                                  key={i}
+                                  className="w-3.5 h-3.5 rounded-full border border-cream-300"
+                                  style={{ backgroundColor: c }}
+                                  title={colorName(c)}
+                                />
                               ))}
                             </div>
                           </div>
@@ -308,7 +417,7 @@ export default function AdminProductsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1 justify-end">
-                          <button onClick={() => openEdit(p)} className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors">
+                          <button onClick={() => openEdit(p)} disabled={loadingEdit} className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors disabled:opacity-40">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                           </button>
                           <button onClick={() => setDeleteId(p.id)} className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors">
@@ -329,9 +438,9 @@ export default function AdminProductsPage() {
       {pages > 1 && (
         <div className="flex justify-center gap-1.5">
           {Array.from({ length: pages }, (_, i) => (
-            <button key={i+1} onClick={() => setPage(i+1)}
-              className={`w-8 h-8 rounded text-sm ${page === i+1 ? 'bg-primary-900 text-cream-50' : 'bg-white text-primary-700 border border-cream-300 hover:bg-cream-100'}`}
-            >{i+1}</button>
+            <button key={i + 1} onClick={() => setPage(i + 1)}
+              className={`w-8 h-8 rounded text-sm ${page === i + 1 ? 'bg-primary-900 text-cream-50' : 'bg-white text-primary-700 border border-cream-300 hover:bg-cream-100'}`}
+            >{i + 1}</button>
           ))}
         </div>
       )}
@@ -356,7 +465,7 @@ export default function AdminProductsPage() {
           <div className="bg-white rounded-2xl w-full max-w-2xl my-8 shadow-2xl">
             <div className="flex items-center justify-between p-6 border-b border-cream-200">
               <h2 className="font-serif text-xl text-primary-900">{editProduct ? 'Editar produto' : 'Novo produto'}</h2>
-              <button onClick={() => setShowModal(false)} className="text-primary-400 hover:text-primary-700 transition-colors">
+              <button onClick={closeModal} className="text-primary-400 hover:text-primary-700 transition-colors">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
               </button>
             </div>
@@ -393,52 +502,6 @@ export default function AdminProductsPage() {
               <div>
                 <label className="label">Descrição <span className="text-red-500">*</span></label>
                 <textarea rows={3} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className="input resize-none" placeholder="Descreva o produto..." />
-              </div>
-
-              {/* Colors */}
-              <div>
-                <label className="label">Cores do produto</label>
-                <div className="flex flex-wrap gap-3 mb-3">
-                  {palette.map(c => (
-                    <div key={c.hex} className="relative group/color flex flex-col items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setForm(f => ({
-                          ...f,
-                          colors: f.colors.includes(c.hex) ? f.colors.filter(x => x !== c.hex) : [...f.colors, c.hex]
-                        }))}
-                        className={`w-8 h-8 rounded-full border-2 transition-all ${form.colors.includes(c.hex) ? 'border-primary-900 ring-2 ring-offset-1 ring-primary-700 scale-110' : 'border-white shadow hover:scale-110'}`}
-                        style={{ backgroundColor: c.hex }}
-                      />
-                      <span className={`text-xs text-center leading-tight max-w-[4rem] ${form.colors.includes(c.hex) ? 'font-semibold text-primary-900' : 'text-primary-500'}`}>{c.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeFromPalette(c.id)}
-                        className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full text-xs hidden group-hover/color:flex items-center justify-center"
-                      >×</button>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={newColor}
-                    onChange={e => setNewColor(e.target.value)}
-                    className="w-8 h-8 rounded cursor-pointer border border-cream-300 p-0.5 flex-shrink-0"
-                  />
-                  <input
-                    value={newColorName}
-                    onChange={e => setNewColorName(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && addColorToPalette()}
-                    placeholder="Nome (ex: Rosa)"
-                    className="input flex-1 py-1.5 text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={addColorToPalette}
-                    className="text-xs px-3 py-1.5 bg-primary-900 text-cream-50 rounded hover:bg-primary-700 whitespace-nowrap flex-shrink-0"
-                  >+ Salvar</button>
-                </div>
               </div>
 
               {/* Images */}
@@ -488,11 +551,17 @@ export default function AdminProductsPage() {
                 <input ref={vidRef} type="file" accept="video/*" className="hidden" onChange={handleVidUpload} />
               </div>
 
-              {/* Stock per size+color */}
+              {/* Stock per size + color */}
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between mb-1">
                   <label className="label mb-0">Estoque por Tamanho e Cor <span className="text-red-500">*</span></label>
                 </div>
+                <p className="text-xs text-primary-500 mb-3">
+                  As cores do produto são definidas aqui. Adicione uma linha para cada combinação de tamanho e cor.
+                  {palette.length === 0 && (
+                    <span className="text-amber-600 ml-1">Cadastre cores na paleta global antes de associar ao produto.</span>
+                  )}
+                </p>
 
                 {/* Existing rows */}
                 {form.sizeColors.length > 0 && (
@@ -585,6 +654,19 @@ export default function AdminProductsPage() {
                     >+ Add</button>
                   </div>
                 </div>
+
+                {/* Summary of colors in this product */}
+                {form.sizeColors.some(sc => sc.color) && (
+                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-primary-500">Cores neste produto:</span>
+                    {[...new Set(form.sizeColors.map(sc => sc.color).filter(Boolean))].map(hex => (
+                      <span key={hex} className="flex items-center gap-1 text-xs bg-cream-100 rounded-full px-2 py-0.5">
+                        <span className="w-3 h-3 rounded-full" style={{ backgroundColor: hex }} />
+                        {colorName(hex)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Status */}
@@ -600,7 +682,7 @@ export default function AdminProductsPage() {
             </div>
 
             <div className="flex justify-end gap-3 p-6 border-t border-cream-200">
-              <button onClick={() => setShowModal(false)} className="btn-ghost">Cancelar</button>
+              <button onClick={closeModal} className="btn-ghost">Cancelar</button>
               <button onClick={handleSave} disabled={saving} className="btn-primary">
                 {saving ? 'Salvando...' : editProduct ? 'Salvar alterações' : 'Criar produto'}
               </button>

@@ -107,7 +107,8 @@ export async function initDb() {
     `);
 
     // ── Migrations for existing databases ────────────────────────────────────
-    // Add color column to order_items if it doesn't exist yet
+
+    // Migration: Add color column to order_items if it doesn't exist yet
     await client.query(`
       DO $$
       BEGIN
@@ -120,17 +121,62 @@ export async function initDb() {
       END$$;
     `);
 
-    // Migrate existing product_sizes → product_size_colors (color = '' means no specific color)
+    // Migration: Ensure UNIQUE constraint exists on product_size_colors
+    // (older databases may have been created before the constraint was added)
     await client.query(`
-      INSERT INTO product_size_colors (product_id, size, color, quantity)
-      SELECT ps.product_id, ps.size, '', ps.quantity
-      FROM product_sizes ps
-      WHERE NOT EXISTS (
-        SELECT 1 FROM product_size_colors psc
-        WHERE psc.product_id = ps.product_id
-          AND psc.size = ps.size
-          AND psc.color = ''
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.table_constraints tc
+          JOIN information_schema.key_column_usage kcu
+            ON tc.constraint_name = kcu.constraint_name
+          WHERE tc.table_name = 'product_size_colors'
+            AND tc.constraint_type = 'UNIQUE'
+            AND kcu.column_name = 'color'
+        ) THEN
+          -- Remove any duplicate rows first (keep the one with the lowest id)
+          DELETE FROM product_size_colors a
+          USING product_size_colors b
+          WHERE a.id > b.id
+            AND a.product_id = b.product_id
+            AND a.size = b.size
+            AND a.color = b.color;
+
+          -- Now add the constraint
+          ALTER TABLE product_size_colors
+            ADD CONSTRAINT product_size_colors_product_id_size_color_key
+            UNIQUE (product_id, size, color);
+        END IF;
+      END$$;
+    `);
+
+    // Migration: Migrate product_sizes → product_size_colors (one-time, then delete source rows)
+    // Uses ON CONFLICT DO NOTHING to be safe, then removes migrated rows from product_sizes
+    // so this migration is a no-op on subsequent server restarts.
+    await client.query(`
+      WITH inserted AS (
+        INSERT INTO product_size_colors (product_id, size, color, quantity)
+        SELECT ps.product_id, ps.size, '', ps.quantity
+        FROM product_sizes ps
+        ON CONFLICT (product_id, size, color) DO NOTHING
+        RETURNING product_id, size
       )
+      DELETE FROM product_sizes ps
+      USING inserted i
+      WHERE ps.product_id = i.product_id AND ps.size = i.size;
+    `);
+
+    // Migration: Remove legacy empty-color rows from the product_sizes migration
+    // that are now orphaned because the product uses the color system.
+    // Only removes color='' rows for products that have at least one row with a real color.
+    await client.query(`
+      DELETE FROM product_size_colors
+      WHERE color = ''
+        AND product_id IN (
+          SELECT DISTINCT product_id
+          FROM product_size_colors
+          WHERE color != ''
+        );
     `);
 
     // ── Seed admin user ───────────────────────────────────────────────────────

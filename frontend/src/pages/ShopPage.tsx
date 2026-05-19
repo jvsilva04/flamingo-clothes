@@ -5,7 +5,7 @@ import { Product } from '../types';
 import ProductCard from '../components/ProductCard';
 
 const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
-const SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
+const SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '36', '38', '40', '42', '44', '46', 'U'];
 
 export default function ShopPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -156,20 +156,24 @@ export default function ShopPage() {
                   <div className="mb-6">
                     <p className="text-sm font-medium text-primary-800 mb-3">Cor</p>
                     <div className="flex flex-col gap-2">
-                      {availableColors.map(c => (
-                        <button
-                          key={c.hex}
-                          onClick={() => toggleItem(selectedColors, setSelectedColors, c.hex)}
-                          className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-all text-left ${
-                            selectedColors.includes(c.hex)
-                              ? 'bg-primary-900 border-primary-900 text-cream-50'
-                              : 'border-cream-400 text-primary-700 hover:border-primary-700 bg-white'
-                          }`}
-                        >
-                          <span className="w-4 h-4 rounded-full flex-shrink-0 border border-cream-300" style={{ backgroundColor: c.hex }} />
-                          {c.name}
-                        </button>
-                      ))}
+                      {availableColors.map(c => {
+                        const hasName = c.name && !c.name.startsWith('#');
+                        return (
+                          <button
+                            key={c.hex}
+                            onClick={() => toggleItem(selectedColors, setSelectedColors, c.hex)}
+                            title={c.name}
+                            className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full border text-sm font-medium transition-all text-left ${
+                              selectedColors.includes(c.hex)
+                                ? 'bg-primary-900 border-primary-900 text-cream-50'
+                                : 'border-cream-400 text-primary-700 hover:border-primary-700 bg-white'
+                            }`}
+                          >
+                            <span className="w-4 h-4 rounded-full flex-shrink-0 border border-cream-300" style={{ backgroundColor: c.hex }} />
+                            {hasName ? c.name : <span className="opacity-60 text-xs">{c.hex}</span>}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

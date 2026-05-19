@@ -11,7 +11,7 @@ function fmt(n: number) {
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { addItem } = useCart();
+  const { addItem, items } = useCart();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedSize, setSelectedSize] = useState('');
@@ -100,10 +100,25 @@ export default function ProductPage() {
     if (!selectedSize) { setError('Selecione um tamanho'); return; }
     if (qty < 1) { setError('Informe a quantidade'); return; }
 
-    // Validate stock for selected combo
-    if (selectedColor) {
-      const stock = sizeColorStock(selectedSize, selectedColor);
-      if (stock === 0) { setError('Combinação sem estoque'); return; }
+    const stock = selectedColor
+      ? sizeColorStock(selectedSize, selectedColor)
+      : (sizesForColor.find(s => s.size === selectedSize)?.quantity ?? 0);
+
+    if (stock === 0) { setError('Combinação sem estoque'); return; }
+
+    // Check how much is already in the cart for this same combo
+    const inCart = items.find(
+      i => i.product.id === product.id && i.size === selectedSize && (i.color || '') === (selectedColor || '')
+    )?.quantity ?? 0;
+
+    if (inCart + qty > stock) {
+      const available = stock - inCart;
+      if (available <= 0) {
+        setError(`Você já adicionou todo o estoque disponível (${stock} unidade${stock > 1 ? 's' : ''}) ao carrinho`);
+      } else {
+        setError(`Quantidade excede o estoque. Você pode adicionar ainda ${available} unidade${available > 1 ? 's' : ''} (estoque: ${stock})`);
+      }
+      return;
     }
 
     setError('');
@@ -132,6 +147,8 @@ export default function ProductPage() {
   const images = product.images || (product.primary_image ? [{ url: product.primary_image, is_primary: true }] : []);
   const productColors = getProductColors(product);
   const sizesForColor = availableSizesForColor(selectedColor);
+  const totalStock = (product.size_colors || []).reduce((s, sc) => s + sc.quantity, 0);
+  const soldOut = product.size_colors && product.size_colors.length > 0 && totalStock === 0;
   const currentSizeInfo = sizesForColor.find(s => s.size === selectedSize);
 
   // When color changes, reset size if it's no longer available in the new color
@@ -287,32 +304,41 @@ export default function ProductPage() {
 
             {/* Add to cart */}
             <div className="mt-6 space-y-3">
-              <button
-                onClick={handleAdd}
-                className={`w-full py-4 rounded-xl font-medium text-base flex items-center justify-center gap-3 transition-all ${
-                  added
-                    ? 'bg-green-600 text-white'
-                    : 'bg-primary-900 hover:bg-primary-700 text-cream-50'
-                }`}
-              >
-                {added ? (
-                  <>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <polyline points="20,6 9,17 4,12"/>
-                    </svg>
-                    Adicionado ao carrinho!
-                  </>
-                ) : (
-                  <>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/>
-                      <line x1="3" y1="6" x2="21" y2="6"/>
-                      <path d="M16 10a4 4 0 01-8 0"/>
-                    </svg>
-                    Adicionar ao carrinho
-                  </>
-                )}
-              </button>
+              {soldOut ? (
+                <div className="w-full py-4 rounded-xl font-medium text-base flex items-center justify-center gap-3 bg-cream-200 text-primary-400 cursor-not-allowed select-none">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
+                  </svg>
+                  Produto Esgotado
+                </div>
+              ) : (
+                <button
+                  onClick={handleAdd}
+                  className={`w-full py-4 rounded-xl font-medium text-base flex items-center justify-center gap-3 transition-all ${
+                    added
+                      ? 'bg-green-600 text-white'
+                      : 'bg-primary-900 hover:bg-primary-700 text-cream-50'
+                  }`}
+                >
+                  {added ? (
+                    <>
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <polyline points="20,6 9,17 4,12"/>
+                      </svg>
+                      Adicionado ao carrinho!
+                    </>
+                  ) : (
+                    <>
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/>
+                        <line x1="3" y1="6" x2="21" y2="6"/>
+                        <path d="M16 10a4 4 0 01-8 0"/>
+                      </svg>
+                      Adicionar ao carrinho
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             {/* Description */}

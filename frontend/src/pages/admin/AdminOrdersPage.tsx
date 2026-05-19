@@ -1,9 +1,137 @@
 import React, { useState, useEffect } from 'react';
-import { getOrders, createOrder, updateOrder, deleteOrder, getCustomers, getProducts } from '../../api';
+import { getOrders, createOrder, updateOrder, deleteOrder, getCustomers, getProducts, createCustomer, getPalette } from '../../api';
 import { Order, Customer, Product } from '../../types';
+import { maskPhone } from '../../utils/masks';
 
-function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
-function fmtDate(d: string) { return new Date(d + 'T00:00:00').toLocaleDateString('pt-BR'); }
+function fmt(n: number | string) { return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function fmtDate(d: string) {
+  if (!d) return '—';
+  const date = new Date(d.includes('T') ? d : d + 'T00:00:00');
+  return isNaN(date.getTime()) ? '—' : date.toLocaleDateString('pt-BR');
+}
+
+function printOrder(o: Order, palette: { hex: string; name: string }[]) {
+  const paymentLabels: Record<string, string> = { cash: 'Dinheiro', debit: 'Cartão débito', credit: 'Cartão crédito', pix: 'PIX' };
+  const statusLabels: Record<string, string> = { paid: 'Pago', partial: 'Pago parcialmente', unpaid: 'Não pago' };
+  const statusColors: Record<string, string> = { paid: '#16a34a', partial: '#d97706', unpaid: '#dc2626' };
+
+  const itemsHtml = (o.items || []).map((item, i) => `
+    <tr style="border-bottom:1px solid #e5e7eb;">
+      <td style="padding:8px 6px;">${i + 1}</td>
+      <td style="padding:8px 6px;">${item.product_name || '—'}</td>
+      <td style="padding:8px 6px;text-align:center;">${item.size || '—'}</td>
+      <td style="padding:8px 6px;text-align:center;">${item.color ? `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:50%;background:${item.color};border:1px solid #ccc;flex-shrink:0;display:inline-block;"></span>${palette.find(c => c.hex === item.color)?.name || item.color}</span>` : '—'}</td>
+      <td style="padding:8px 6px;text-align:center;">${item.quantity}</td>
+      <td style="padding:8px 6px;text-align:right;">${fmt(item.sold_price)}</td>
+      <td style="padding:8px 6px;text-align:right;font-weight:600;">${fmt(item.sold_price * item.quantity)}</td>
+    </tr>
+  `).join('');
+
+  const hasInterest = o.payment_method === 'credit' && o.installments && o.installments > 1 && o.interest_rate && o.interest_rate > 0;
+  const baseTotal = (o.items || []).reduce((s, i) => s + i.sold_price * i.quantity, 0);
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Pedido #${o.id} — Flamingo Clothes</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: Arial, sans-serif; font-size:13px; color:#1a1a1a; padding:32px; max-width:720px; margin:0 auto; }
+    h1 { font-size:22px; font-weight:700; }
+    h2 { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#6b7280; margin-bottom:8px; }
+    table { width:100%; border-collapse:collapse; }
+    th { text-align:left; padding:8px 6px; font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:#6b7280; border-bottom:2px solid #e5e7eb; }
+    th.right { text-align:right; }
+    th.center { text-align:center; }
+    .divider { border:none; border-top:1px solid #e5e7eb; margin:20px 0; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+    .label { font-size:11px; color:#6b7280; text-transform:uppercase; letter-spacing:0.05em; }
+    .value { font-size:14px; font-weight:600; margin-top:2px; }
+    .total-row { display:flex; justify-content:space-between; align-items:center; padding:6px 0; }
+    .grand-total { font-size:18px; font-weight:700; }
+    @media print {
+      body { padding:16px; }
+      button { display:none; }
+    }
+  </style>
+</head>
+<body>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;">
+    <div>
+      <h1 style="color:#be185d;">🦩 Flamingo Clothes</h1>
+      <p style="color:#6b7280;margin-top:4px;font-size:12px;">Nota de Pedido</p>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:22px;font-weight:700;color:#374151;">#${o.id}</div>
+      <div style="font-size:12px;color:#6b7280;margin-top:2px;">${fmtDate(o.order_date)}</div>
+      <div style="margin-top:6px;display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;color:white;background:${statusColors[o.payment_status] || '#6b7280'};">${statusLabels[o.payment_status] || o.payment_status}</div>
+    </div>
+  </div>
+
+  <hr class="divider"/>
+
+  <div class="grid2" style="margin-bottom:20px;">
+    <div>
+      <h2>Cliente</h2>
+      <div class="value">${o.customer_name || '—'}</div>
+      ${o.customer_phone ? `<div style="margin-top:4px;color:#4b5563;">${o.customer_phone}</div>` : ''}
+      ${o.customer_email ? `<div style="color:#4b5563;">${o.customer_email}</div>` : ''}
+    </div>
+    <div>
+      <h2>Pagamento</h2>
+      <div class="value">${paymentLabels[o.payment_method] || o.payment_method}</div>
+      ${o.installments && o.installments > 1 ? `<div style="margin-top:4px;color:#4b5563;">${o.installments}× ${o.interest_rate ? `(${o.interest_rate}% juros)` : 'sem juros'}</div>` : ''}
+    </div>
+  </div>
+
+  <hr class="divider"/>
+
+  <h2 style="margin-bottom:12px;">Itens do Pedido</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Produto</th>
+        <th class="center">Tam.</th>
+        <th class="center">Cor</th>
+        <th class="center">Qtd</th>
+        <th class="right">Preço unit.</th>
+        <th class="right">Subtotal</th>
+      </tr>
+    </thead>
+    <tbody>${itemsHtml}</tbody>
+  </table>
+
+  <hr class="divider"/>
+
+  <div style="max-width:280px;margin-left:auto;">
+    ${hasInterest ? `
+    <div class="total-row" style="color:#6b7280;">
+      <span>Subtotal</span><span>${fmt(baseTotal)}</span>
+    </div>
+    <div class="total-row" style="color:#d97706;">
+      <span>Juros (${o.interest_rate}%)</span><span>+ ${fmt(o.total_value - baseTotal)}</span>
+    </div>` : ''}
+    <div class="total-row" style="border-top:2px solid #e5e7eb;padding-top:10px;margin-top:4px;">
+      <span class="grand-total">Total</span>
+      <span class="grand-total">${fmt(o.total_value)}</span>
+    </div>
+    ${o.installments && o.installments > 1 ? `<div style="text-align:right;color:#6b7280;font-size:12px;margin-top:4px;">${o.installments}× de ${fmt(o.total_value / o.installments)}</div>` : ''}
+  </div>
+
+  ${o.notes ? `<hr class="divider"/><h2>Observações</h2><p style="margin-top:6px;color:#4b5563;">${o.notes}</p>` : ''}
+
+  <hr class="divider"/>
+  <p style="text-align:center;color:#9ca3af;font-size:11px;">Flamingo Clothes — gerado em ${new Date().toLocaleString('pt-BR')}</p>
+
+  <script>window.onload = () => { window.print(); }</script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  if (win) { win.document.write(html); win.document.close(); }
+}
 
 const paymentMethods = [
   { value: 'cash', label: 'Dinheiro' },
@@ -43,6 +171,8 @@ export default function AdminOrdersPage() {
   const [pages, setPages] = useState(1);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [showWhatsAppImport, setShowWhatsAppImport] = useState(false);
+  const [whatsAppText, setWhatsAppText] = useState('');
 
   const [filterCustomer, setFilterCustomer] = useState('');
   const [filterProduct, setFilterProduct] = useState('');
@@ -57,7 +187,12 @@ export default function AdminOrdersPage() {
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [palette, setPalette] = useState<{ hex: string; name: string }[]>([]);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const [showNewCustomer, setShowNewCustomer] = useState(false);
+  const [newCustomer, setNewCustomer] = useState({ name: '', email: '', phone: '' });
+  const [savingCustomer, setSavingCustomer] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -74,6 +209,43 @@ export default function AdminOrdersPage() {
   };
 
   useEffect(() => { load(); }, [page, filterCustomer, filterProduct, filterStatus, filterStart, filterEnd]);
+  useEffect(() => { getPalette().then(setPalette).catch(() => {}); }, []);
+
+  const parseWhatsAppText = () => {
+    if (!whatsAppText.trim()) return;
+    const parsed: OrderItemForm[] = [];
+    const blocks = whatsAppText.split(/\*\d+\.\s+/);
+    for (const block of blocks.slice(1)) {
+      const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+      const productName = lines[0]?.replace(/\*$/, '').trim();
+      let colorLabel = '', size = '', quantity = '1', soldPrice = '';
+      for (const line of lines) {
+        if (line.startsWith('Cor:')) colorLabel = line.replace('Cor:', '').trim();
+        if (line.startsWith('Tamanho:')) size = line.replace('Tamanho:', '').trim();
+        if (line.startsWith('Qtd:')) quantity = line.replace('Qtd:', '').trim();
+        if (line.startsWith('Preço unit.:')) {
+          soldPrice = line.replace('Preço unit.:', '').trim()
+            .replace('R$', '').replace(/\u00a0/g, '').replace(/\./g, '').replace(',', '.').trim();
+        }
+      }
+      const product = products.find(p => p.name.toLowerCase() === productName?.toLowerCase());
+      const colorHex = colorLabel
+        ? (palette.find(c => c.name.toLowerCase() === colorLabel.toLowerCase())?.hex || colorLabel)
+        : '';
+      parsed.push({
+        product_id: product ? String(product.id) : '',
+        product_name: productName || '',
+        size,
+        color: colorHex,
+        quantity,
+        sold_price: soldPrice || (product ? String(product.price) : ''),
+      });
+    }
+    if (parsed.length === 0) { alert('Nenhum item encontrado. Verifique o texto colado.'); return; }
+    setForm(f => ({ ...f, items: parsed }));
+    setShowWhatsAppImport(false);
+    setWhatsAppText('');
+  };
 
   const loadSelectData = async () => {
     const [c, p] = await Promise.all([
@@ -82,17 +254,42 @@ export default function AdminOrdersPage() {
     ]);
     setCustomers(c.customers);
     setProducts(p.products);
+    return { customers: c.customers, products: p.products as Product[] };
+  };
+
+  const handleSaveNewCustomer = async () => {
+    if (!newCustomer.name.trim()) { alert('Informe o nome do cliente'); return; }
+    setSavingCustomer(true);
+    try {
+      const saved = await createCustomer(newCustomer);
+      setCustomers(prev => [...prev, saved]);
+      setForm(f => ({ ...f, customer_id: String(saved.id) }));
+      setNewCustomer({ name: '', email: '', phone: '' });
+      setShowNewCustomer(false);
+    } catch {
+      alert('Erro ao cadastrar cliente');
+    } finally {
+      setSavingCustomer(false);
+    }
   };
 
   const openCreate = () => {
     loadSelectData();
     setForm(emptyForm);
     setEditOrder(null);
+    setShowWhatsAppImport(false);
+    setWhatsAppText('');
+    setShowNewCustomer(false);
+    setNewCustomer({ name: '', email: '', phone: '' });
     setShowModal(true);
   };
 
   const openEdit = (o: Order) => {
     loadSelectData();
+    setShowWhatsAppImport(false);
+    setWhatsAppText('');
+    setShowNewCustomer(false);
+    setNewCustomer({ name: '', email: '', phone: '' });
     setEditOrder(o);
     setForm({
       customer_id: String(o.customer_id),
@@ -268,7 +465,10 @@ export default function AdminOrdersPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1 justify-end">
-                          <button onClick={() => openEdit(o)} className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors">
+                          <button onClick={() => printOrder(o, palette)} title="Imprimir" className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6,9 6,2 18,2 18,9"/><path d="M6,18H4a2,2,0,0,1-2-2V11a2,2,0,0,1,2-2H20a2,2,0,0,1,2,2v5a2,2,0,0,1-2,2H18"/><rect x="6" y="14" width="12" height="8"/></svg>
+                          </button>
+                          <button onClick={() => openEdit(o)} title="Editar" className="p-1.5 text-primary-500 hover:text-primary-800 hover:bg-cream-100 rounded transition-colors">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                           </button>
                           <button onClick={() => setDeleteId(o.id)} className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors">
@@ -320,13 +520,96 @@ export default function AdminOrdersPage() {
               </button>
             </div>
             <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+              {/* WhatsApp import */}
+              {!editOrder && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => { setShowWhatsAppImport(v => !v); setWhatsAppText(''); }}
+                    className="flex items-center gap-2 text-sm text-green-700 border border-green-300 bg-green-50 hover:bg-green-100 px-3 py-2 rounded-lg transition-colors w-full"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                    </svg>
+                    {showWhatsAppImport ? 'Cancelar importação' : 'Importar pedido do WhatsApp'}
+                  </button>
+                  {showWhatsAppImport && (
+                    <div className="mt-2 space-y-2">
+                      <textarea
+                        value={whatsAppText}
+                        onChange={e => setWhatsAppText(e.target.value)}
+                        rows={6}
+                        placeholder="Cole aqui a mensagem do pedido recebida no WhatsApp..."
+                        className="input resize-none text-sm font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={parseWhatsAppText}
+                        className="w-full bg-green-600 hover:bg-green-700 text-white py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        Processar e preencher itens
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Customer */}
               <div>
-                <label className="label">Cliente <span className="text-red-500">*</span></label>
-                <select value={form.customer_id} onChange={e => setForm(f => ({ ...f, customer_id: e.target.value }))} className="input">
-                  <option value="">Selecione o cliente...</option>
-                  {customers.map(c => <option key={c.id} value={String(c.id)}>{c.name} {c.phone ? `— ${c.phone}` : ''}</option>)}
-                </select>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="label mb-0">Cliente <span className="text-red-500">*</span></label>
+                  <button
+                    type="button"
+                    onClick={() => { setShowNewCustomer(v => !v); setNewCustomer({ name: '', email: '', phone: '' }); }}
+                    className="text-xs text-primary-600 hover:text-primary-900 flex items-center gap-1"
+                  >
+                    {showNewCustomer ? (
+                      <><span className="text-lg leading-none">×</span> Cancelar</>
+                    ) : (
+                      <><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Novo cliente</>
+                    )}
+                  </button>
+                </div>
+
+                {showNewCustomer ? (
+                  <div className="bg-cream-50 border border-cream-300 rounded-xl p-4 space-y-3">
+                    <p className="text-xs font-semibold text-primary-600 uppercase tracking-wide">Cadastrar novo cliente</p>
+                    <input
+                      value={newCustomer.name}
+                      onChange={e => setNewCustomer(c => ({ ...c, name: e.target.value }))}
+                      onKeyDown={e => e.key === 'Enter' && handleSaveNewCustomer()}
+                      placeholder="Nome *"
+                      className="input"
+                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <input
+                        value={newCustomer.phone}
+                        onChange={e => setNewCustomer(c => ({ ...c, phone: maskPhone(e.target.value) }))}
+                        placeholder="(47) 99999-9999"
+                        className="input"
+                      />
+                      <input
+                        value={newCustomer.email}
+                        onChange={e => setNewCustomer(c => ({ ...c, email: e.target.value }))}
+                        placeholder="E-mail"
+                        className="input"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveNewCustomer}
+                      disabled={savingCustomer}
+                      className="w-full btn-primary py-2 text-sm"
+                    >
+                      {savingCustomer ? 'Salvando...' : 'Salvar e selecionar cliente'}
+                    </button>
+                  </div>
+                ) : (
+                  <select value={form.customer_id} onChange={e => setForm(f => ({ ...f, customer_id: e.target.value }))} className="input">
+                    <option value="">Selecione o cliente...</option>
+                    {customers.map(c => <option key={c.id} value={String(c.id)}>{c.name} {c.phone ? `— ${c.phone}` : ''}</option>)}
+                  </select>
+                )}
               </div>
 
               {/* Items */}

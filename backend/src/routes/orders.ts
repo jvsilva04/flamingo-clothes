@@ -106,6 +106,25 @@ ordersRouter.get('/', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
+ordersRouter.get('/revenue/monthly', requireAuth, async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        EXTRACT(YEAR FROM order_date)::int  AS year,
+        EXTRACT(MONTH FROM order_date)::int AS month,
+        SUM(total_value)::float             AS total
+      FROM orders
+      WHERE payment_status = 'paid'
+      GROUP BY year, month
+      ORDER BY year DESC, month DESC
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno' });
+  }
+});
+
 ordersRouter.get('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(`${orderSelect} WHERE o.id = $1`, [req.params.id]);
