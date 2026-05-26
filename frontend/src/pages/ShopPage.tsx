@@ -4,8 +4,8 @@ import { getProducts, getColors } from '../api';
 import { Product } from '../types';
 import ProductCard from '../components/ProductCard';
 
-const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
-const SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '36', '38', '40', '42', '44', '46', 'U'];
+const CATEGORIES = ['Bata', 'Blusas', 'Body', 'Calças', 'Camiseta', 'Conjuntos', 'Jaqueta', 'Macacões', 'Regata', 'Saias', 'Shorts', 'Vestidos'];
+const SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '34', '36', '38', '40', '42', '44', '46', 'U'];
 
 export default function ShopPage() {
   const [searchParams, setSearchParams] = useSearchParams();

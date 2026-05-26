@@ -179,13 +179,35 @@ export default function ProductPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 page-enter">
           {/* Images */}
           <div className="space-y-4">
-            <div className="rounded-2xl overflow-hidden bg-cream-100" style={{ aspectRatio: '3/4' }}>
+            <div className="relative rounded-2xl overflow-hidden bg-cream-100" style={{ aspectRatio: '3/4' }}>
               <img
                 src={images[selectedImg]?.url}
                 alt={product.name}
                 className="w-full h-full object-cover"
                 onError={e => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=600&q=70'; }}
               />
+              {images.length > 1 && (
+                <>
+                  <button
+                    onClick={() => setSelectedImg(i => (i - 1 + images.length) % images.length)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/60 transition-colors"
+                    aria-label="Imagem anterior"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="15 18 9 12 15 6"/>
+                    </svg>
+                  </button>
+                  <button
+                    onClick={() => setSelectedImg(i => (i + 1) % images.length)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/60 transition-colors"
+                    aria-label="Próxima imagem"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
+                  </button>
+                </>
+              )}
             </div>
             {images.length > 1 && (
               <div className="flex gap-3 overflow-x-auto pb-1">

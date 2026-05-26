@@ -2,8 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getProducts, getProduct, createProduct, updateProduct, deleteProduct, uploadImages, uploadVideo, getPalette, addColor, removeColor } from '../../api';
 import { Product, ProductSizeColor } from '../../types';
 
-const CATEGORIES = ['Vestidos', 'Blusas', 'Calças', 'Conjuntos', 'Saias', 'Macacões'];
-const ALL_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '36', '38', '40', '42', '44', '46', 'U'];
+const CATEGORIES = ['Bata', 'Blusas', 'Body', 'Calças', 'Camiseta', 'Conjuntos', 'Jaqueta', 'Macacões', 'Regata', 'Saias', 'Shorts', 'Vestidos'];
+const ALL_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '34', '36', '38', '40', '42', '44', '46', 'U'];
 
 function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 
