@@ -353,7 +353,7 @@ export default function AdminOrdersPage() {
   function getSizesForColor(p: Product, color: string) {
     if (!p.size_colors) return [];
     return p.size_colors
-      .filter(sc => sc.color === color && sc.quantity > 0)
+      .filter(sc => sc.color.toLowerCase() === color.toLowerCase() && sc.quantity > 0)
       .map(sc => ({ size: sc.size, quantity: sc.quantity }));
   }
 
@@ -656,7 +656,7 @@ export default function AdminOrdersPage() {
                                     className="input text-sm flex-1"
                                   >
                                     <option value="">Cor</option>
-                                    {availColors.map(c => <option key={c} value={c}>{c}</option>)}
+                                    {availColors.map(c => <option key={c} value={c}>{palette.find(p => p.hex.toLowerCase() === c.toLowerCase())?.name || c}</option>)}
                                   </select>
                                 </div>
                               )}
@@ -666,8 +666,9 @@ export default function AdminOrdersPage() {
                                 value={item.size}
                                 onChange={e => updateItem(i, 'size', e.target.value)}
                                 className="input text-sm"
+                                disabled={hasColors && !item.color}
                               >
-                                <option value="">Tamanho</option>
+                                <option value="">{hasColors && !item.color ? 'Selecione a cor' : 'Tamanho'}</option>
                                 {availSizes.map(s => (
                                   <option key={s.size} value={s.size}>{s.size} ({s.quantity} un.)</option>
                                 ))}
