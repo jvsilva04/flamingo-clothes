@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { getProducts, getCustomers, getOrders, getMonthlyRevenue } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 
-function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function fmt(n: number | string) { return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 function fmtDate(d: string) {
   if (!d) return '—';
   const date = new Date(d.includes('T') ? d : d + 'T00:00:00');

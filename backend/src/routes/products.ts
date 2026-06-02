@@ -22,11 +22,14 @@ const sizesAggSubquery = (alias: string) => `
 productsRouter.get('/', async (req: Request, res: Response) => {
   const {
     search, category, color, size,
-    minPrice, maxPrice, page = '1', limit = '9', sortBy = 'created_at', order = 'DESC'
+    minPrice, maxPrice, page = '1', limit = '9', sortBy = 'created_at', order = 'DESC',
+    showInactive, onlyInactive
   } = req.query as Record<string, string>;
 
   const offset = (parseInt(page) - 1) * parseInt(limit);
-  const conditions: string[] = ['p.active = TRUE'];
+  const conditions: string[] = onlyInactive === 'true'
+    ? ['p.active = FALSE']
+    : showInactive === 'true' ? [] : ['p.active = TRUE'];
   const params: any[] = [];
   let paramIdx = 1;
 
@@ -281,9 +284,16 @@ productsRouter.put('/:id', requireAuth, async (req: Request, res: Response) => {
 // DELETE /api/products/:id (admin)
 productsRouter.delete('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
-    await pool.query('UPDATE products SET active = FALSE WHERE id = $1', [req.params.id]);
-    res.json({ message: 'Produto removido' });
+    const linked = await pool.query(
+      'SELECT COUNT(*) FROM order_items WHERE product_id = $1',
+      [req.params.id]
+    );
+    if (parseInt(linked.rows[0].count) > 0) {
+      return res.status(409).json({ error: 'Este produto possui pedidos vinculados e não pode ser excluído.' });
+    }
+    await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
+    res.json({ message: 'Produto excluído com sucesso' });
   } catch {
-    res.status(500).json({ error: 'Erro ao remover produto' });
+    res.status(500).json({ error: 'Erro ao excluir produto' });
   }
 });

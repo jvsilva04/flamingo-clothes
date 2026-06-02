@@ -21,7 +21,7 @@ export default function ShopPage() {
   });
   const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
   const [selectedColors, setSelectedColors] = useState<string[]>([]);
-  const [priceRange, setPriceRange] = useState<[number, number]>([20, 200]);
+  const [priceRange, setPriceRange] = useState<[number, number]>([0, 1000]);
   const [sortBy, setSortBy] = useState('created_at');
   const [page, setPage] = useState(1);
   const [search] = useState(() => searchParams.get('search') || '');
@@ -66,7 +66,7 @@ export default function ShopPage() {
 
   const clearFilters = () => {
     setSelectedCats([]); setSelectedSizes([]); setSelectedColors([]);
-    setPriceRange([20, 200]); setPage(1);
+    setPriceRange([0, 1000]); setPage(1);
     setSearchParams({});
   };
 
@@ -122,7 +122,7 @@ export default function ShopPage() {
                   <p className="text-sm font-medium text-primary-800 mb-3">Preço</p>
                   <input
                     type="range"
-                    min={20} max={200}
+                    min={0} max={1000}
                     value={priceRange[1]}
                     onChange={e => { setPriceRange([priceRange[0], parseInt(e.target.value)]); setPage(1); }}
                     className="w-full accent-primary-900"

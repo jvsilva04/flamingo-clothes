@@ -5,7 +5,7 @@ import { Product, ProductSizeColor } from '../../types';
 const CATEGORIES = ['Bata', 'Blusas', 'Body', 'Calças', 'Camiseta', 'Conjuntos', 'Jaqueta', 'Macacões', 'Regata', 'Saias', 'Shorts', 'Vestidos'];
 const ALL_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XGG', '34', '36', '38', '40', '42', '44', '46', 'U'];
 
-function fmt(n: number) { return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function fmt(n: number | string) { return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 
 interface FormData {
   name: string; description: string; price: string; cost: string;
@@ -36,6 +36,7 @@ export default function AdminProductsPage() {
   const [filterSize, setFilterSize] = useState('');
   const [filterMin, setFilterMin] = useState('');
   const [filterMax, setFilterMax] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'active' | 'inactive' | 'all'>('active');
 
   // Modal
   const [showModal, setShowModal] = useState(false);
@@ -99,6 +100,8 @@ export default function AdminProductsPage() {
     setLoading(true);
     try {
       const params: Record<string, string> = { page: String(page), limit: '12' };
+      if (filterStatus === 'all') params.showInactive = 'true';
+      else if (filterStatus === 'inactive') { params.showInactive = 'true'; params.onlyInactive = 'true'; }
       if (search) params.search = search;
       if (filterCat) params.category = filterCat;
       if (filterColor) params.color = filterColor;
@@ -114,7 +117,7 @@ export default function AdminProductsPage() {
     }
   };
 
-  useEffect(() => { load(); }, [page, search, filterCat, filterColor, filterSize, filterMin, filterMax]);
+  useEffect(() => { load(); }, [page, search, filterCat, filterColor, filterSize, filterMin, filterMax, filterStatus]);
 
   const openCreate = () => {
     setForm(empty);
@@ -245,7 +248,10 @@ export default function AdminProductsPage() {
 
   const handleDelete = async (id: number) => {
     try { await deleteProduct(id); setDeleteId(null); load(); }
-    catch { alert('Erro ao excluir produto'); }
+    catch (err: any) {
+      const msg = err?.response?.data?.error || 'Erro ao excluir produto';
+      alert(msg);
+    }
   };
 
   const sizeTotals = (p: Product) => {
@@ -327,8 +333,13 @@ export default function AdminProductsPage() {
       </details>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl p-4 shadow-card grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="bg-white rounded-xl p-4 shadow-card grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
         <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Buscar por nome..." className="input col-span-2 md:col-span-1" />
+        <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value as any); setPage(1); }} className="input">
+          <option value="active">Ativos</option>
+          <option value="inactive">Inativos</option>
+          <option value="all">Todos</option>
+        </select>
         <select value={filterCat} onChange={e => { setFilterCat(e.target.value); setPage(1); }} className="input">
           <option value="">Todas categorias</option>
           {CATEGORIES.map(c => <option key={c}>{c}</option>)}
