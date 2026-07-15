@@ -17,7 +17,7 @@ Loja virtual completa com painel administrativo para gerenciamento de produtos, 
 #### Backend
 | Variável | Valor |
 |---|---|
-| `DATABASE_URL` | `postgres://postgres:SenhaMestre1?@flamingo-clothes_postgres:5432/db-flamingo-clothes?sslmode=disable` |
+| `DATABASE_URL` | `postgres://postgres:suasenha@flamingo-clothes_postgres:5432/db-flamingo-clothes?sslmode=disable` |
 | `PORT` | `3000` |
 | `JWT_SECRET` | Gere uma chave aleatória segura |
 | `FRONTEND_URL` | `https://flamingoclothes.com.br` |
@@ -119,7 +119,6 @@ Acesse: http://localhost
 | `flamingoclothes.com.br/admin` | Painel admin (redireciona para login) |
 | `flamingoclothes.com.br/admin/login` | Login do administrador |
 
-**Login padrão:** `admin` / `flamingo123` *(troque imediatamente em produção!)*
 
 ---
 
